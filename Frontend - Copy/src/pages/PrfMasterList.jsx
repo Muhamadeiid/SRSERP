@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Search, Download, RefreshCw, FileSpreadsheet, ShoppingCart,
+  Search, Download, RefreshCw, FileSpreadsheet, ShoppingCart, BadgeCheck,
 } from 'lucide-react'
 import { saveAs } from 'file-saver'
 import { getPrfs, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
@@ -13,6 +13,7 @@ const fmtShort = (d) =>
 function trackingKey(s) {
   return (s || '~~~~ZZZZ').replace(/(\d+)/g, (_, d) => d.padStart(6, '0'))
 }
+const byNumber = (a, b) => trackingKey(a.prf_number).localeCompare(trackingKey(b.prf_number))
 
 const VALID_STATUSES = new Set([
   'all',
@@ -21,7 +22,6 @@ const VALID_STATUSES = new Set([
   'pending_ehs',
   'pending_depot',
   'approved',
-  'completed',
   'rejected',
   'cancelled',
 ])
@@ -71,24 +71,23 @@ export default function PrfMasterList() {
 
   useEffect(() => { fetchAll() }, [fetchAll])
 
-  const rows = useMemo(() => {
-    let out = prfs
+  const matchesSearch = useCallback((p) => {
+    const q = search.trim().toLowerCase()
+    return !q
+      || cleanPrfNumber(p.prf_number).toLowerCase().includes(q)
+      || (p.requester?.name || '').toLowerCase().includes(q)
+      || (p.notes           || '').toLowerCase().includes(q)
+  }, [search])
 
-    if (status !== 'all') out = out.filter(p => p.status === status)
+  // Completed PRFs have their own list under the main one
+  const rows = useMemo(() => prfs
+    .filter(p => p.status !== 'completed' && (status === 'all' || p.status === status) && matchesSearch(p))
+    .sort(byNumber), [prfs, status, matchesSearch])
+  const completedRows = useMemo(() => prfs
+    .filter(p => p.status === 'completed' && matchesSearch(p))
+    .sort(byNumber), [prfs, matchesSearch])
 
-    if (search.trim()) {
-      const q = search.toLowerCase()
-      out = out.filter(p =>
-        cleanPrfNumber(p.prf_number).toLowerCase().includes(q) ||
-        (p.requester?.name || '').toLowerCase().includes(q) ||
-        (p.notes           || '').toLowerCase().includes(q)
-      )
-    }
-
-    return [...out].sort((a, b) => trackingKey(a.prf_number).localeCompare(trackingKey(b.prf_number)))
-  }, [prfs, status, search])
-
-  const exportExcel = async () => {
+  const exportExcel = async (exportRows, label) => {
     const ExcelJS = (await import('exceljs')).default
     const wb = new ExcelJS.Workbook()
     wb.creator = 'SRS Procurement'
@@ -104,7 +103,7 @@ export default function PrfMasterList() {
       { header: 'Status',     key: 'status',    width: 18 },
     ]
 
-    rows.forEach((p, i) => {
+    exportRows.forEach((p, i) => {
       ws.addRow({
         idx:    i + 1,
         prf:    p.prf_number || '—',
@@ -137,7 +136,7 @@ export default function PrfMasterList() {
     const buffer = await wb.xlsx.writeBuffer()
     const date   = new Date().toISOString().slice(0, 10)
     saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-           `PRF-MasterList-${status}-${date}.xlsx`)
+           `PRF-MasterList-${label}-${date}.xlsx`)
   }
 
   const STATUS_OPTIONS = [
@@ -147,7 +146,6 @@ export default function PrfMasterList() {
     ['pending_ehs',         'Pending EHS'],
     ['pending_depot',       'Pending Depot'],
     ['approved',            'Approved'],
-    ['completed',           'Completed'],
     ['rejected',            'Rejected'],
     ['cancelled',           'Cancelled'],
   ]
@@ -169,7 +167,7 @@ export default function PrfMasterList() {
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
-          <button onClick={exportExcel} disabled={loading || rows.length === 0}
+          <button onClick={() => exportExcel(rows, status)} disabled={loading || rows.length === 0}
             className="flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-white hover:bg-primary/90 disabled:opacity-50">
             <Download className="h-3.5 w-3.5" /> Export Excel
           </button>
@@ -200,68 +198,92 @@ export default function PrfMasterList() {
           </span>
         </div>
 
-        {/* Table */}
-        {loading ? (
-          <div className="animate-pulse divide-y divide-neutral-50 px-4">
-            {Array.from({ length: 6 }, (_, index) => (
-              <div key={index} className="grid grid-cols-6 gap-4 py-4">
-                <span className="h-3 rounded bg-neutral-100" />
-                <span className="h-3 rounded bg-neutral-100" />
-                <span className="hidden h-3 rounded bg-neutral-100 sm:block" />
-                <span className="hidden h-3 rounded bg-neutral-100 sm:block" />
-                <span className="hidden h-3 rounded bg-neutral-100 md:block" />
-                <span className="h-5 rounded-full bg-neutral-100" />
-              </div>
-            ))}
-          </div>
-        ) : err ? (
-          <div className="py-12 text-center text-red-500 text-sm">{err}</div>
-        ) : rows.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 text-neutral-300">
-            <ShoppingCart className="w-10 h-10 mb-3" />
-            <p className="text-sm font-semibold">No PRFs</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-neutral-100 sticky top-0">
-                <tr>
-                  <th className="px-3 py-2.5 text-center font-bold text-neutral-500 text-[10px] uppercase tracking-wide w-12">#</th>
-                  <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">PRF Number</th>
-                  <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Requester</th>
-                  <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Date</th>
-                  <th className="px-3 py-2.5 text-center font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Items</th>
-                  <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Categories</th>
-                  <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-50">
-                {rows.map((p, i) => (
-                  <tr key={p.id}
-                    onClick={() => navigate(`/procurement/${p.id}`)}
-                    className="cursor-pointer hover:bg-primary/5 transition-colors">
-                    <td className="px-3 py-2.5 text-center font-bold text-neutral-400">{i + 1}</td>
-                    <td className="px-3 py-2.5 font-mono font-bold text-secondary-700 whitespace-nowrap">
-                      {cleanPrfNumber(p.prf_number) || <span className="text-neutral-300 italic font-normal">—</span>}
-                    </td>
-                    <td className="px-3 py-2.5 text-secondary-700 font-semibold">{p.requester?.name || '—'}</td>
-                    <td className="px-3 py-2.5 text-neutral-500 whitespace-nowrap">{fmtShort(p.date)}</td>
-                    <td className="px-3 py-2.5 text-center text-neutral-600">{p.items?.length ?? 0}</td>
-                    <td className="px-3 py-2.5 text-neutral-500 max-w-xs">
-                      <div className="truncate">{Array.isArray(p.material_category) && p.material_category.length ? p.material_category.join(', ') : '—'}</div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-full border ${PRF_STATUS_STYLES[p.status]}`}>
-                        {PRF_STATUS_LABELS[p.status] || p.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <PrfTable rows={rows} loading={loading} err={err} emptyText="No PRFs" onOpen={p => navigate(`/procurement/${p.id}`)} />
       </div>
+
+      {/* Completed PRFs: their purchase order is done */}
+      <div className="bg-white rounded-2xl border border-teal-100 shadow-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-teal-100 bg-teal-50/60 flex flex-wrap items-center gap-3">
+          <p className="flex items-center gap-2 text-sm font-bold text-teal-900">
+            <BadgeCheck className="h-4 w-4" /> Completed PRFs
+          </p>
+          <span className="text-[11px] text-neutral-500">
+            <span className="font-bold text-secondary-700">{completedRows.length}</span> record{completedRows.length !== 1 ? 's' : ''}
+          </span>
+          <button onClick={() => exportExcel(completedRows, 'completed')} disabled={loading || completedRows.length === 0}
+            className="ml-auto flex items-center gap-2 rounded-lg border border-teal-200 bg-white px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-50 disabled:opacity-50">
+            <Download className="h-3.5 w-3.5" /> Export Excel
+          </button>
+        </div>
+        <PrfTable rows={completedRows} loading={loading} err={err} emptyText="No completed PRFs yet" onOpen={p => navigate(`/procurement/${p.id}`)} />
+      </div>
+    </div>
+  )
+}
+
+function PrfTable({ rows, loading, err, emptyText, onOpen }) {
+  if (loading) {
+    return (
+      <div className="animate-pulse divide-y divide-neutral-50 px-4">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="grid grid-cols-6 gap-4 py-4">
+            <span className="h-3 rounded bg-neutral-100" />
+            <span className="h-3 rounded bg-neutral-100" />
+            <span className="hidden h-3 rounded bg-neutral-100 sm:block" />
+            <span className="hidden h-3 rounded bg-neutral-100 sm:block" />
+            <span className="hidden h-3 rounded bg-neutral-100 md:block" />
+            <span className="h-5 rounded-full bg-neutral-100" />
+          </div>
+        ))}
+      </div>
+    )
+  }
+  if (err) return <div className="py-12 text-center text-red-500 text-sm">{err}</div>
+  if (rows.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 text-neutral-300">
+        <ShoppingCart className="w-10 h-10 mb-3" />
+        <p className="text-sm font-semibold">{emptyText}</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead className="bg-neutral-100 sticky top-0">
+          <tr>
+            <th className="px-3 py-2.5 text-center font-bold text-neutral-500 text-[10px] uppercase tracking-wide w-12">#</th>
+            <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">PRF Number</th>
+            <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Requester</th>
+            <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Date</th>
+            <th className="px-3 py-2.5 text-center font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Items</th>
+            <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Categories</th>
+            <th className="px-3 py-2.5 text-left font-bold text-neutral-500 text-[10px] uppercase tracking-wide">Status</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-neutral-50">
+          {rows.map((p, i) => (
+            <tr key={p.id} onClick={() => onOpen(p)} className="cursor-pointer hover:bg-primary/5 transition-colors">
+              <td className="px-3 py-2.5 text-center font-bold text-neutral-400">{i + 1}</td>
+              <td className="px-3 py-2.5 font-mono font-bold text-secondary-700 whitespace-nowrap">
+                {cleanPrfNumber(p.prf_number) || <span className="text-neutral-300 italic font-normal">—</span>}
+              </td>
+              <td className="px-3 py-2.5 text-secondary-700 font-semibold">{p.requester?.name || '—'}</td>
+              <td className="px-3 py-2.5 text-neutral-500 whitespace-nowrap">{fmtShort(p.date)}</td>
+              <td className="px-3 py-2.5 text-center text-neutral-600">{p.items?.length ?? 0}</td>
+              <td className="px-3 py-2.5 text-neutral-500 max-w-xs">
+                <div className="truncate">{Array.isArray(p.material_category) && p.material_category.length ? p.material_category.join(', ') : '—'}</div>
+              </td>
+              <td className="px-3 py-2.5">
+                <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-full border ${PRF_STATUS_STYLES[p.status]}`}>
+                  {PRF_STATUS_LABELS[p.status] || p.status}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
