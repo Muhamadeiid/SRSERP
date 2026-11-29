@@ -25,6 +25,8 @@ class Prf extends Model
         'notes_image',
         'notes_images',
         'status',
+        'completed_at',
+        'completed_by',
         'deleted_by',
     ];
 
@@ -32,7 +34,13 @@ class Prf extends Model
         'date'              => 'date',
         'material_category' => 'array',
         'notes_images'      => 'array',
+        'completed_at'      => 'datetime',
     ];
+
+    public function completer()
+    {
+        return $this->belongsTo(User::class, 'completed_by');
+    }
 
     public function requester()
     {

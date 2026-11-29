@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PrfController extends Controller
 {
@@ -143,6 +144,7 @@ class PrfController extends Controller
             'approvals.approver:id,name,e_signature,role',
             'purchaseOrder:id,prf_id,po_number,status',
             'activities.actor:id,name,role',
+            'completer:id,name,role',
         ]);
 
         // A signature can be saved on the user account (by its owner) or on the
@@ -452,6 +454,61 @@ class PrfController extends Controller
 
             return response()->json(['success' => true, 'message' => 'Purchase request deleted and tracking numbers reordered']);
         });
+    }
+
+    /** Roles that close an approved PRF once its purchase order is done. */
+    private const COMPLETE_ROLES = ['admin', 'depot_manager', 'procurement'];
+
+    // POST /procurement/prfs/{prf}/complete — Approved → Completed
+    public function complete(Prf $prf): JsonResponse
+    {
+        return $this->changeCompletion($prf, 'approved', 'completed', 'This PRF must be fully approved before it can be completed');
+    }
+
+    // POST /procurement/prfs/{prf}/reopen — Completed → Approved (a mistaken completion)
+    public function reopen(Prf $prf): JsonResponse
+    {
+        return $this->changeCompletion($prf, 'completed', 'approved', 'Only a completed PRF can be reopened');
+    }
+
+    private function changeCompletion(Prf $prf, string $from, string $to, string $wrongStatus): JsonResponse
+    {
+        $user = auth()->user();
+        abort_unless(in_array($user->role, self::COMPLETE_ROLES, true), 403, 'Only Procurement, the Depot Manager or an Admin can change this.');
+
+        $lockedPrf = DB::transaction(function () use ($prf, $user, $from, $to, $wrongStatus) {
+            $lockedPrf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
+            if ($lockedPrf->status !== $from) {
+                throw ValidationException::withMessages(['status' => $wrongStatus]);
+            }
+
+            $completed = $to === 'completed';
+            $lockedPrf->update([
+                'status' => $to,
+                'completed_at' => $completed ? now() : null,
+                'completed_by' => $completed ? $user->id : null,
+            ]);
+            PrfActivity::create([
+                'prf_id' => $lockedPrf->id,
+                'actor_id' => $user->id,
+                'action' => $completed ? 'completed' : 'reopened',
+                'changes' => ['fields' => ['status' => ['from' => $from, 'to' => $to]]],
+            ]);
+
+            return $lockedPrf;
+        });
+
+        if ($to === 'completed' && $lockedPrf->requested_by !== $user->id) {
+            Notification::notifyUser(
+                $lockedPrf->requested_by,
+                'prf_completed',
+                "PRF Completed — {$lockedPrf->prf_number}",
+                "{$user->name} marked your purchase request as completed.",
+                ['prf_id' => $lockedPrf->id, 'path' => "/purchase-request/{$lockedPrf->id}"],
+            );
+        }
+
+        return response()->json(['success' => true, 'data' => $lockedPrf->fresh()]);
     }
 
     public function cancel(Prf $prf): JsonResponse

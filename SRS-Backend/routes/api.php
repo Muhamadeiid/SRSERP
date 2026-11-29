@@ -178,6 +178,8 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::patch('/prfs/{prf}/ehs-requirements', [PrfController::class, 'updateEhsRequirements']);
         Route::delete('/prfs/{prf}',         [PrfController::class, 'destroy']);
         Route::post('/prfs/{prf}/cancel',    [PrfController::class, 'cancel']);
+        Route::post('/prfs/{prf}/complete',  [PrfController::class, 'complete']);
+        Route::post('/prfs/{prf}/reopen',    [PrfController::class, 'reopen']);
         Route::post('/prfs/{prf}/approve',     [PrfController::class, 'approve']);
         Route::post('/prfs/{prf}/reject',      [PrfController::class, 'reject']);
         Route::put('/prfs/{prf}/tracking-no',  [PrfController::class, 'updateTrackingNo']);

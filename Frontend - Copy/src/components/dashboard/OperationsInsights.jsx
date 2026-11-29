@@ -6,6 +6,7 @@ const stages = [
   ['pending_ehs', 'EHS review', '#6489a5'],
   ['pending_depot', 'Depot approval', '#bc9454'],
   ['approved', 'Approved', '#17877f'],
+  ['completed', 'Completed', '#0f5f59'],
   ['rejected', 'Rejected', '#c66a6a'],
   ['cancelled', 'Cancelled', '#a2adb5'],
 ]

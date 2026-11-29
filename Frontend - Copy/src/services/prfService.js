@@ -37,6 +37,11 @@ export const updatePrfEhsRequirements = (id, items) =>
   request(`/procurement/prfs/${id}/ehs-requirements`, { method: 'PATCH', body: JSON.stringify({ items }) })
 export const cancelPrf    = (id)            => request(`/procurement/prfs/${id}/cancel`,     { method: 'POST' })
 export const deletePrf    = (id)            => request(`/procurement/prfs/${id}`,             { method: 'DELETE' })
+export const completePrf  = (id)            => request(`/procurement/prfs/${id}/complete`,   { method: 'POST' })
+export const reopenPrf    = (id)            => request(`/procurement/prfs/${id}/reopen`,     { method: 'POST' })
+
+// Roles that mark an approved PRF as completed once its PO is done
+export const PRF_COMPLETE_ROLES = ['admin', 'depot_manager', 'procurement']
 export const approvePrf   = (id, comment)   => request(`/procurement/prfs/${id}/approve`,    { method: 'POST', body: JSON.stringify({ comment }) })
 export const rejectPrf    = (id, comment)   => request(`/procurement/prfs/${id}/reject`,     { method: 'POST', body: JSON.stringify({ comment }) })
 
@@ -52,6 +57,7 @@ export const PRF_STATUS_LABELS = {
   pending_ehs:          'Pending EHS Manager',
   pending_depot:        'Pending Depot Manager',
   approved:             'Approved',
+  completed:            'Completed',
   rejected:             'Rejected',
   cancelled:            'Cancelled',
 }
@@ -63,6 +69,7 @@ export const PRF_STATUS_STYLES = {
   pending_ehs:          'bg-blue-50     text-blue-700    border-blue-200',
   pending_depot:        'bg-purple-50   text-purple-700  border-purple-200',
   approved:             'bg-green-50    text-green-700   border-green-200',
+  completed:            'bg-teal-50     text-teal-800    border-teal-300',
   rejected:             'bg-red-50      text-red-700     border-red-200',
   cancelled:            'bg-neutral-100 text-neutral-500 border-neutral-300',
 }

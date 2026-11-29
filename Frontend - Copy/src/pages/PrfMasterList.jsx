@@ -21,6 +21,7 @@ const VALID_STATUSES = new Set([
   'pending_ehs',
   'pending_depot',
   'approved',
+  'completed',
   'rejected',
   'cancelled',
 ])
@@ -146,6 +147,7 @@ export default function PrfMasterList() {
     ['pending_ehs',         'Pending EHS'],
     ['pending_depot',       'Pending Depot'],
     ['approved',            'Approved'],
+    ['completed',           'Completed'],
     ['rejected',            'Rejected'],
     ['cancelled',           'Cancelled'],
   ]

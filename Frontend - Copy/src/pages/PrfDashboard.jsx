@@ -26,6 +26,7 @@ const STATUS_OPTIONS = [
   ['pending_ehs',         'Pending EHS'],
   ['pending_depot',       'Pending Depot'],
   ['approved',            'Approved'],
+  ['completed',           'Completed'],
   ['rejected',            'Rejected'],
   ['cancelled',           'Cancelled'],
 ]
@@ -109,7 +110,7 @@ export default function PrfDashboard() {
     total:    prfs.length,
     pending:  prfs.filter(p => (p.status || '').startsWith('pending')).length,
     action:   myPending.length,
-    approved: prfs.filter(p => p.status === 'approved').length,
+    approved: prfs.filter(p => ['approved', 'completed'].includes(p.status)).length,
     rejected: prfs.filter(p => p.status === 'rejected').length,
   }), [prfs, myPending.length])
 
@@ -129,7 +130,7 @@ export default function PrfDashboard() {
       const source = new Date(p.date || p.created_at)
       return source.getMonth() === date.getMonth() && source.getFullYear() === date.getFullYear()
     })
-    const approved = inMonth.filter(p => p.status === 'approved').length
+    const approved = inMonth.filter(p => ['approved', 'completed'].includes(p.status)).length
     return {
       label:    date.toLocaleDateString('en', { month: 'short' }),
       total:    inMonth.length,

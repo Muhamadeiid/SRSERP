@@ -11,6 +11,7 @@ const stageText = {
   pending_ehs: 'Procurement approved · Waiting for EHS Manager',
   pending_depot: 'EHS Manager approved · Waiting for Depot Manager',
   approved: 'Fully approved',
+  completed: 'Completed · purchase order done',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
 }
