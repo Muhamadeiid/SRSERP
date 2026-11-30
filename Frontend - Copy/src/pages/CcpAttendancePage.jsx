@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CalendarDays, Check, Loader2, RefreshCw, Save, Search } from 'lucide-react'
+import { CalendarDays, Check, ClipboardList, Loader2, RefreshCw, Save, Search, Wallet } from 'lucide-react'
 import { attendanceService } from '../services/Attendanceservice'
 
 const today = () => new Date().toISOString().slice(0, 10)
+const days = value => Number(value || 0).toLocaleString('en', { maximumFractionDigits: 2 })
 const timeValue = value => value ? String(value).slice(0, 5) : ''
 const weeklyOffDayOn = (employee, date) => {
   const history = Array.isArray(employee?.weekly_off_day_history)
@@ -15,6 +16,9 @@ const weeklyOffDayOn = (employee, date) => {
 }
 
 export default function CcpAttendancePage() {
+  const [view, setView] = useState('attendance')
+  const [balances, setBalances] = useState(null)
+  const [balancesLoading, setBalancesLoading] = useState(false)
   const [date, setDate] = useState(today())
   const [employees, setEmployees] = useState([])
   const [drafts, setDrafts] = useState({})
@@ -54,6 +58,32 @@ export default function CcpAttendancePage() {
   }, [date])
 
   useEffect(() => { load() }, [load])
+
+  const loadBalances = useCallback(async () => {
+    setBalancesLoading(true)
+    setError('')
+    try {
+      const response = await attendanceService.getCcpLeaveBalances()
+      setBalances(response.data ?? [])
+    } catch (requestError) {
+      setBalances([])
+      setError(requestError?.response?.data?.message || 'Unable to load leave balances.')
+    } finally {
+      setBalancesLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (view === 'balances' && balances === null) loadBalances()
+  }, [view, balances, loadBalances])
+
+  const filteredBalances = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    const rows = balances ?? []
+    if (!query) return rows
+    return rows.filter(employee => [employee.name, employee.arabic_name, employee.ibs_code, employee.position, employee.department, employee.work_location]
+      .some(value => String(value ?? '').toLowerCase().includes(query)))
+  }, [balances, search])
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -238,9 +268,22 @@ export default function CcpAttendancePage() {
     <div className="p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-secondary-700">CCP Daily Attendance</h1>
+          <h1 className="text-xl font-extrabold text-secondary-700">{view === 'attendance' ? 'CCP Daily Attendance' : 'Team Leave Balances'}</h1>
           <p className="mt-0.5 text-sm text-neutral-400">CM Intervention and Mainline employees only</p>
         </div>
+        <div className="flex items-center gap-1 rounded-lg border border-neutral-200 bg-white p-1">
+          {[['attendance', 'Daily Attendance', ClipboardList], ['balances', 'Leave Balances', Wallet]].map(([key, label, Icon]) => (
+            <button key={key} type="button" onClick={() => setView(key)} aria-pressed={view === key}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-bold ${view === key ? 'bg-primary text-white' : 'text-neutral-500 hover:bg-neutral-100'}`}>
+              <Icon className="h-3.5 w-3.5" /> {label}
+            </button>
+          ))}
+        </div>
+        {view === 'balances' ? (
+          <button type="button" onClick={loadBalances} disabled={balancesLoading} title="Refresh" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 disabled:opacity-50">
+            <RefreshCw className={`h-4 w-4 ${balancesLoading ? 'animate-spin' : ''}`} />
+          </button>
+        ) : (
         <div className="flex items-center gap-2">
           <button type="button" onClick={saveAll} disabled={!dirtyIds.length || bulkSaving} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-bold text-white disabled:opacity-40">
             {bulkSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save All ({dirtyIds.length})
@@ -249,10 +292,11 @@ export default function CcpAttendancePage() {
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3 border-y border-neutral-200 bg-white px-4 py-3">
-        <label className="flex items-center gap-2 text-sm font-bold text-secondary-700">
+        {view === 'attendance' && <label className="flex items-center gap-2 text-sm font-bold text-secondary-700">
           <CalendarDays className="h-4 w-4 text-primary" />
           <input
             type="date"
@@ -260,7 +304,7 @@ export default function CcpAttendancePage() {
             onChange={event => setDate(event.target.value)}
             className="h-9 rounded-lg border border-neutral-200 px-3 font-semibold outline-none focus:border-primary"
           />
-        </label>
+        </label>}
         <div className="relative min-w-[240px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
           <input
@@ -270,12 +314,55 @@ export default function CcpAttendancePage() {
             className="h-9 w-full rounded-lg border border-neutral-200 pl-9 pr-3 text-sm outline-none focus:border-primary"
           />
         </div>
-        <span className="text-xs font-bold text-neutral-400">{filtered.length} employees</span>
+        <span className="text-xs font-bold text-neutral-400">{view === 'attendance' ? filtered.length : filteredBalances.length} employees</span>
       </div>
 
       {error && <div className="border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-600">{error}</div>}
       {message && <div className="flex items-center gap-2 border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-700"><Check className="h-4 w-4" />{message}</div>}
 
+      {view === 'balances' ? (
+        <div className="overflow-x-auto border border-neutral-300 bg-white">
+          <table className="w-full min-w-[820px] table-fixed border-collapse text-sm">
+            <thead className="bg-neutral-50 text-[11px] uppercase text-neutral-500">
+              <tr>
+                <th className="w-[290px] px-4 py-3 text-left">Employee</th>
+                <th className="w-[140px] px-3 py-3 text-left">Location</th>
+                <th className="px-3 py-3 text-center">Annual</th>
+                <th className="px-3 py-3 text-center">Casual</th>
+                <th className="px-3 py-3 text-center">Sick</th>
+                <th className="w-[150px] px-3 py-3 text-center">Waiting approval</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredBalances.map(employee => {
+                const balance = employee.balance ?? {}
+                const cell = (remaining, total) => (
+                  <td className="border border-neutral-200 px-3 py-2 text-center">
+                    <span className={`text-base font-extrabold ${remaining <= 0 ? 'text-red-600' : 'text-secondary-700'}`}>{days(remaining)}</span>
+                    <span className="text-xs text-neutral-400"> / {days(total)}</span>
+                  </td>
+                )
+                return (
+                  <tr key={employee.id} className="hover:bg-blue-50/30">
+                    <td className="border border-neutral-200 px-4 py-2">
+                      <p className="truncate font-bold text-secondary-700">{employee.name}</p>
+                      <p className="truncate text-xs text-neutral-400">{employee.position} · {employee.department}</p>
+                    </td>
+                    <td className="border border-neutral-200 px-3 py-2 font-semibold text-neutral-600">{employee.work_location || '-'}</td>
+                    {cell(balance.annual_remaining, balance.annual_total)}
+                    {cell(balance.casual_remaining, balance.casual_total)}
+                    {cell(balance.sick_remaining, balance.sick_total)}
+                    <td className="border border-neutral-200 px-3 py-2 text-center text-neutral-600">{balance.pending_days > 0 ? `${days(balance.pending_days)} day(s)` : '-'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {!balancesLoading && balances !== null && filteredBalances.length === 0 && <div className="py-16 text-center text-sm font-semibold text-neutral-400">No eligible employees found.</div>}
+          {balancesLoading && <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>}
+          <p className="border-t border-neutral-200 px-4 py-2 text-[11px] text-neutral-400">Days each employee can still take. Casual leave also counts against the annual days; days in requests waiting for approval are already taken off.</p>
+        </div>
+      ) : (
       <div className="overflow-x-auto border border-neutral-300 bg-white">
         <table className="w-full min-w-[980px] table-fixed border-collapse text-sm">
           <thead className="bg-neutral-50 text-[11px] uppercase text-neutral-500">
@@ -333,6 +420,7 @@ export default function CcpAttendancePage() {
         {!loading && filtered.length === 0 && <div className="py-16 text-center text-sm font-semibold text-neutral-400">No eligible employees found.</div>}
         {loading && <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>}
       </div>
+      )}
     </div>
   )
 }

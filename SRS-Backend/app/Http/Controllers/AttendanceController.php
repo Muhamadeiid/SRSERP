@@ -814,13 +814,7 @@ class AttendanceController extends Controller
 
     private function ccpEmployees()
     {
-        return Employee::active()->where(function ($query) {
-            $query->whereRaw("LOWER(TRIM(COALESCE(department, ''))) IN (?, ?, ?)", [
-                'cm (intervention)',
-                'cm intervention',
-                'cm_intervention',
-            ])->orWhereRaw("LOWER(TRIM(COALESCE(work_location, ''))) = ?", ['mainline']);
-        });
+        return Employee::active()->ccpTeam();
     }
 
     /**

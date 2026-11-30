@@ -30,6 +30,10 @@ api.interceptors.request.use((config) => {
 })
 
 export const attendanceService = {
+  getCcpLeaveBalances: async () => {
+    const response = await api.get('/ccp/leave-balances')
+    return response.data
+  },
   getCcpDaily: async (date) => {
     const response = await api.get('/ccp/attendance', { params: { date } })
     return response.data

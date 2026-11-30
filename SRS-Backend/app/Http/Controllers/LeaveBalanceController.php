@@ -112,9 +112,37 @@ class LeaveBalanceController extends Controller
             return response()->json(['success' => true, 'data' => null]);
         }
 
+        return response()->json(['success' => true, 'data' => $this->summary($employee)]);
+    }
+
+    // GET /ccp/leave-balances — remaining days of the team a CCP manages
+    // (CM Intervention and Mainline). Same totals and remainings as an
+    // employee sees for themselves; the full breakdown stays with HR.
+    public function ccpTeam(): JsonResponse
+    {
+        abort_unless(auth()->user()?->role === 'ccp', 403, 'CCP access only.');
+
+        $employees = Employee::active()->ccpTeam()->orderBy('name')
+            ->get(['id', 'name', 'arabic_name', 'ibs_code', 'position', 'department', 'work_location']);
+
+        return response()->json(['success' => true, 'data' => $employees->map(fn (Employee $employee) => [
+            'id' => $employee->id,
+            'name' => $employee->name,
+            'arabic_name' => $employee->arabic_name,
+            'ibs_code' => $employee->ibs_code,
+            'position' => $employee->position,
+            'department' => $employee->department,
+            'work_location' => $employee->work_location,
+            'balance' => $this->summary($employee),
+        ])->values()]);
+    }
+
+    /** Totals and usable remainings only (requests waiting for approval already taken off). */
+    private function summary(Employee $employee): array
+    {
         $balance = $this->enriched($this->balanceFor($employee));
 
-        return response()->json(['success' => true, 'data' => [
+        return [
             'annual_total'     => (float) ($balance['annual'] ?? 0),
             'annual_remaining' => (float) $balance['annual_remaining_effective'],
             'casual_total'     => (float) ($balance['casual'] ?? 0),
@@ -122,7 +150,7 @@ class LeaveBalanceController extends Controller
             'sick_total'       => (float) ($balance['sick'] ?? 0),
             'sick_remaining'   => (float) $balance['sick_remaining_effective'],
             'pending_days'     => (float) ($balance['reserved_annual_days'] + $balance['reserved_casual_days'] + $balance['reserved_early_days']),
-        ]]);
+        ];
     }
 
     private function balanceFor(Employee $employee): LeaveBalance

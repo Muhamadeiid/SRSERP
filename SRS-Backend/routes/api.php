@@ -145,6 +145,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
 
     // CCP daily attendance: limited to Intervention/Mainline employees.
     Route::get('/ccp/attendance',        [AttendanceController::class, 'ccpDaily']);
+    Route::get('/ccp/leave-balances',    [LeaveBalanceController::class, 'ccpTeam']);
     Route::post('/ccp/attendance/manual',[AttendanceController::class, 'ccpManual']);
     Route::post('/ccp/attendance/manual/bulk', [AttendanceController::class, 'ccpBulkManual']);
     Route::get('/intervention-shifts', [InterventionShiftPlanController::class, 'index']);

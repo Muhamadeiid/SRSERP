@@ -133,6 +133,18 @@ class Employee extends Model
      * asset keeps them in the Active list even after the date passes so HR
      * can't lose sight of the return.
      */
+    /** The team a CCP account manages: CM Intervention staff and Mainline. */
+    public function scopeCcpTeam($q)
+    {
+        return $q->where(function ($query) {
+            $query->whereRaw("LOWER(TRIM(COALESCE(department, ''))) IN (?, ?, ?)", [
+                'cm (intervention)',
+                'cm intervention',
+                'cm_intervention',
+            ])->orWhereRaw("LOWER(TRIM(COALESCE(work_location, ''))) = ?", ['mainline']);
+        });
+    }
+
     public function scopeActive($q)
     {
         return $q->where(function ($sub) {
