@@ -130,12 +130,14 @@ export default function PrfDashboard() {
       const source = new Date(p.date || p.created_at)
       return source.getMonth() === date.getMonth() && source.getFullYear() === date.getFullYear()
     })
-    const approved = inMonth.filter(p => ['approved', 'completed'].includes(p.status)).length
+    const approved  = inMonth.filter(p => p.status === 'approved').length
+    const completed = inMonth.filter(p => p.status === 'completed').length
     return {
       label:    date.toLocaleDateString('en', { month: 'short' }),
       total:    inMonth.length,
       approved,
-      pending:  Math.max(0, inMonth.length - approved),
+      completed,
+      pending:  Math.max(0, inMonth.length - approved - completed),
     }
   }), [prfs])
   const hasTrendData = monthBuckets.some(month => month.total > 0)
@@ -268,6 +270,7 @@ export default function PrfDashboard() {
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-4 text-[11px] font-semibold text-neutral-500">
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-primary" /> Approved</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-teal-600" /> Completed</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-500" /> Pending</span>
           </div>
           <div className="mt-3 h-64">
@@ -278,6 +281,10 @@ export default function PrfDashboard() {
                     <linearGradient id="prfApproved" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#004A77" stopOpacity={0.28} />
                       <stop offset="100%" stopColor="#004A77" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="prfCompleted" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#0D9488" stopOpacity={0.24} />
+                      <stop offset="100%" stopColor="#0D9488" stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="prfPending" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#F59E0B" stopOpacity={0.20} />
@@ -295,6 +302,7 @@ export default function PrfDashboard() {
                   />
                   <Area type="monotone" dataKey="pending" name="Pending" stroke="#F59E0B" strokeWidth={2} fill="url(#prfPending)" activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} />
                   <Area type="monotone" dataKey="approved" name="Approved" stroke="#004A77" strokeWidth={2.4} fill="url(#prfApproved)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
+                  <Area type="monotone" dataKey="completed" name="Completed" stroke="#0D9488" strokeWidth={2.4} fill="url(#prfCompleted)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
