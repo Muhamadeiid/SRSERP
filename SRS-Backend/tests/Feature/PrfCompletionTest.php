@@ -59,6 +59,42 @@ class PrfCompletionTest extends TestCase
         $this->assertTrue(PrfActivity::where('prf_id', $prf->id)->where('action', 'reopened')->exists());
     }
 
+    public function test_a_completed_prf_can_be_closed_and_reopened_step_by_step(): void
+    {
+        $user = $this->user('depot_manager');
+        Sanctum::actingAs($user);
+        $prf = $this->prf('approved');
+
+        // Approved cannot jump straight to Closed
+        $this->postJson("/api/procurement/prfs/{$prf->id}/close")->assertStatus(422);
+
+        $this->postJson("/api/procurement/prfs/{$prf->id}/complete")->assertOk();
+        $this->postJson("/api/procurement/prfs/{$prf->id}/close")->assertOk()->assertJsonPath('data.status', 'closed');
+        $prf->refresh();
+        $this->assertSame($user->id, $prf->closed_by);
+        $this->assertNotNull($prf->closed_at);
+        $this->assertNotNull($prf->completed_at);
+        $this->assertTrue(PrfActivity::where('prf_id', $prf->id)->where('action', 'closed')->exists());
+
+        // Reopen goes back one step: Closed -> Completed (completion kept), then -> Approved
+        $this->postJson("/api/procurement/prfs/{$prf->id}/reopen")->assertOk()->assertJsonPath('data.status', 'completed');
+        $prf->refresh();
+        $this->assertNull($prf->closed_at);
+        $this->assertNotNull($prf->completed_at);
+        $this->postJson("/api/procurement/prfs/{$prf->id}/reopen")->assertOk()->assertJsonPath('data.status', 'approved');
+        $this->assertNull($prf->fresh()->completed_at);
+    }
+
+    public function test_other_roles_cannot_close(): void
+    {
+        $prf = $this->prf('completed');
+        foreach (['staff', 'material_controller', 'hr'] as $role) {
+            Sanctum::actingAs($this->user($role));
+            $this->postJson("/api/procurement/prfs/{$prf->id}/close")->assertForbidden();
+        }
+        $this->assertSame('completed', $prf->fresh()->status);
+    }
+
     public function test_completed_prfs_show_in_the_list_filter(): void
     {
         Sanctum::actingAs($this->user('admin'));

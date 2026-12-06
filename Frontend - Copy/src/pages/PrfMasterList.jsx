@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Search, Download, RefreshCw, FileSpreadsheet, ShoppingCart, BadgeCheck,
+  Search, Download, RefreshCw, FileSpreadsheet, ShoppingCart, BadgeCheck, PackageCheck,
 } from 'lucide-react'
 import { saveAs } from 'file-saver'
 import { getPrfs, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
@@ -79,12 +79,18 @@ export default function PrfMasterList() {
       || (p.notes           || '').toLowerCase().includes(q)
   }, [search])
 
-  // Completed PRFs have their own list under the main one
+  // Completed and Closed PRFs have their own lists under the main one.
+  // Rejected and Cancelled show only on their own tabs, not under All.
   const rows = useMemo(() => prfs
-    .filter(p => p.status !== 'completed' && (status === 'all' || p.status === status) && matchesSearch(p))
+    .filter(p => !['completed', 'closed'].includes(p.status)
+      && (status === 'all' ? !['rejected', 'cancelled'].includes(p.status) : p.status === status)
+      && matchesSearch(p))
     .sort(byNumber), [prfs, status, matchesSearch])
   const completedRows = useMemo(() => prfs
     .filter(p => p.status === 'completed' && matchesSearch(p))
+    .sort(byNumber), [prfs, matchesSearch])
+  const closedRows = useMemo(() => prfs
+    .filter(p => p.status === 'closed' && matchesSearch(p))
     .sort(byNumber), [prfs, matchesSearch])
 
   const exportExcel = async (exportRows, label) => {
@@ -216,6 +222,23 @@ export default function PrfMasterList() {
           </button>
         </div>
         <PrfTable rows={completedRows} loading={loading} err={err} emptyText="No completed PRFs yet" onOpen={p => navigate(`/procurement/${p.id}`)} />
+      </div>
+
+      {/* Closed PRFs: the goods have arrived in the store */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-3">
+          <p className="flex items-center gap-2 text-sm font-bold text-slate-800">
+            <PackageCheck className="h-4 w-4" /> Closed PRFs
+          </p>
+          <span className="text-[11px] text-neutral-500">
+            <span className="font-bold text-secondary-700">{closedRows.length}</span> record{closedRows.length !== 1 ? 's' : ''}
+          </span>
+          <button onClick={() => exportExcel(closedRows, 'closed')} disabled={loading || closedRows.length === 0}
+            className="ml-auto flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50">
+            <Download className="h-3.5 w-3.5" /> Export Excel
+          </button>
+        </div>
+        <PrfTable rows={closedRows} loading={loading} err={err} emptyText="No closed PRFs yet" onOpen={p => navigate(`/procurement/${p.id}`)} />
       </div>
     </div>
   )

@@ -180,6 +180,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::delete('/prfs/{prf}',         [PrfController::class, 'destroy']);
         Route::post('/prfs/{prf}/cancel',    [PrfController::class, 'cancel']);
         Route::post('/prfs/{prf}/complete',  [PrfController::class, 'complete']);
+        Route::post('/prfs/{prf}/close',     [PrfController::class, 'close']);
         Route::post('/prfs/{prf}/reopen',    [PrfController::class, 'reopen']);
         Route::post('/prfs/{prf}/approve',     [PrfController::class, 'approve']);
         Route::post('/prfs/{prf}/reject',      [PrfController::class, 'reject']);

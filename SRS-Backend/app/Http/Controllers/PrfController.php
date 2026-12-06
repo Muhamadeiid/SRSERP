@@ -145,6 +145,7 @@ class PrfController extends Controller
             'purchaseOrder:id,prf_id,po_number,status',
             'activities.actor:id,name,role',
             'completer:id,name,role',
+            'closer:id,name,role',
         ]);
 
         // A signature can be saved on the user account (by its owner) or on the
@@ -456,54 +457,72 @@ class PrfController extends Controller
         });
     }
 
-    /** Roles that close an approved PRF once its purchase order is done. */
+    /** Roles that move an approved PRF on to Completed and then Closed. */
     private const COMPLETE_ROLES = ['admin', 'depot_manager', 'procurement'];
 
-    // POST /procurement/prfs/{prf}/complete — Approved → Completed
+    // POST /procurement/prfs/{prf}/complete — Approved → Completed (the PO is approved)
     public function complete(Prf $prf): JsonResponse
     {
-        return $this->changeCompletion($prf, 'approved', 'completed', 'This PRF must be fully approved before it can be completed');
+        return $this->changeCompletion($prf, ['approved' => 'completed'], 'This PRF must be fully approved before it can be completed');
     }
 
-    // POST /procurement/prfs/{prf}/reopen — Completed → Approved (a mistaken completion)
+    // POST /procurement/prfs/{prf}/close — Completed → Closed (the goods reached the store)
+    public function close(Prf $prf): JsonResponse
+    {
+        return $this->changeCompletion($prf, ['completed' => 'closed'], 'Only a completed PRF can be closed');
+    }
+
+    // POST /procurement/prfs/{prf}/reopen — one step back, for a mistake:
+    // Closed → Completed, Completed → Approved
     public function reopen(Prf $prf): JsonResponse
     {
-        return $this->changeCompletion($prf, 'completed', 'approved', 'Only a completed PRF can be reopened');
+        return $this->changeCompletion($prf, ['closed' => 'completed', 'completed' => 'approved'], 'Only a completed or closed PRF can be reopened');
     }
 
-    private function changeCompletion(Prf $prf, string $from, string $to, string $wrongStatus): JsonResponse
+    /** @param array<string,string> $moves current status => new status */
+    private function changeCompletion(Prf $prf, array $moves, string $wrongStatus): JsonResponse
     {
         $user = auth()->user();
         abort_unless(in_array($user->role, self::COMPLETE_ROLES, true), 403, 'Only Procurement, the Depot Manager or an Admin can change this.');
 
-        $lockedPrf = DB::transaction(function () use ($prf, $user, $from, $to, $wrongStatus) {
+        [$lockedPrf, $to, $forward] = DB::transaction(function () use ($prf, $user, $moves, $wrongStatus) {
             $lockedPrf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
-            if ($lockedPrf->status !== $from) {
+            $from = $lockedPrf->status;
+            if (!isset($moves[$from])) {
                 throw ValidationException::withMessages(['status' => $wrongStatus]);
             }
+            $to = $moves[$from];
+            $forward = (['approved' => 'completed', 'completed' => 'closed'][$from] ?? null) === $to;
 
-            $completed = $to === 'completed';
-            $lockedPrf->update([
-                'status' => $to,
-                'completed_at' => $completed ? now() : null,
-                'completed_by' => $completed ? $user->id : null,
-            ]);
+            $fields = ['status' => $to];
+            if ($to === 'completed' && $forward) {
+                $fields += ['completed_at' => now(), 'completed_by' => $user->id];
+            } elseif ($to === 'approved') {
+                $fields += ['completed_at' => null, 'completed_by' => null];
+            }
+            if ($to === 'closed') {
+                $fields += ['closed_at' => now(), 'closed_by' => $user->id];
+            } elseif ($from === 'closed') {
+                $fields += ['closed_at' => null, 'closed_by' => null];
+            }
+            $lockedPrf->update($fields);
+
             PrfActivity::create([
                 'prf_id' => $lockedPrf->id,
                 'actor_id' => $user->id,
-                'action' => $completed ? 'completed' : 'reopened',
+                'action' => $forward ? $to : 'reopened',
                 'changes' => ['fields' => ['status' => ['from' => $from, 'to' => $to]]],
             ]);
 
-            return $lockedPrf;
+            return [$lockedPrf, $to, $forward];
         });
 
-        if ($to === 'completed' && $lockedPrf->requested_by !== $user->id) {
+        if ($forward && $lockedPrf->requested_by !== $user->id) {
             Notification::notifyUser(
                 $lockedPrf->requested_by,
-                'prf_completed',
-                "PRF Completed — {$lockedPrf->prf_number}",
-                "{$user->name} marked your purchase request as completed.",
+                "prf_{$to}",
+                'PRF ' . ucfirst($to) . " — {$lockedPrf->prf_number}",
+                "{$user->name} marked your purchase request as {$to}.",
                 ['prf_id' => $lockedPrf->id, 'path' => "/purchase-request/{$lockedPrf->id}"],
             );
         }

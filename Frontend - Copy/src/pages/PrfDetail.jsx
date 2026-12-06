@@ -3,10 +3,10 @@ import { useSelector } from 'react-redux'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   Loader2, X, Check, Printer, ArrowLeft, FileText, MessageSquare,
-  CheckCircle, XCircle, Clock, Plus, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck,
+  CheckCircle, XCircle, Clock, Plus, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck, PackageCheck,
 } from 'lucide-react'
 import {
-  getPrf, approvePrf, rejectPrf, updatePrfNumber, cancelPrf, deletePrf, completePrf, reopenPrf,
+  getPrf, approvePrf, rejectPrf, updatePrfNumber, cancelPrf, deletePrf, completePrf, closePrf, reopenPrf,
   updatePrfEhsRequirements, PRF_COMPLETE_ROLES,
   PRF_STATUS_LABELS, PRF_STATUS_STYLES, MATERIAL_CATEGORIES, canActOnStage, cleanPrfNumber,
 } from '../services/prfService'
@@ -64,6 +64,7 @@ export default function PrfDetail() {
   const canAct           = prf && canActOnStage(user, prf.status)
   const isApproved       = prf?.status === 'approved'
   const isCompleted      = prf?.status === 'completed'
+  const isClosed         = prf?.status === 'closed'
   const canComplete      = PRF_COMPLETE_ROLES.includes(user?.role)
   const isProcurementUser = ['procurement', 'purchasing', 'depot_manager', 'admin'].includes(user?.role)
   const backPath         = ['admin', 'depot_manager', 'material_controller', 'procurement'].includes(user?.role) ? '/procurement' : '/purchase-requests'
@@ -153,16 +154,18 @@ export default function PrfDetail() {
     }
   }
 
-  const changeCompletion = async (complete) => {
-    const question = complete
-      ? (hasLinkedPO
-        ? 'Mark this PRF as Completed? Do this once its purchase order is signed and done.'
-        : 'This PRF has no purchase order in the system yet. Mark it as Completed anyway?')
-      : 'Reopen this PRF? It goes back to Approved.'
+  const changeCompletion = async (action) => {
+    const question = {
+      complete: hasLinkedPO
+        ? 'Mark this PRF as Completed? Do this once its purchase order is approved.'
+        : 'This PRF has no purchase order in the system yet. Mark it as Completed anyway?',
+      close: 'Mark this PRF as Closed? Do this once the goods have arrived in the store.',
+      reopen: isClosed ? 'Reopen this PRF? It goes back to Completed.' : 'Reopen this PRF? It goes back to Approved.',
+    }[action]
     if (!window.confirm(question)) return
     setBusy(true)
     try {
-      await (complete ? completePrf(id) : reopenPrf(id))
+      await ({ complete: completePrf, close: closePrf, reopen: reopenPrf }[action])(id)
       await load()
     } catch (e) {
       alert(e.message || 'Failed to change the PRF status')
@@ -309,11 +312,12 @@ export default function PrfDetail() {
               <Pencil className="w-3.5 h-3.5" /> Edit Safety
             </button>
           )}
-          <span title={isCompleted ? `Completed by ${prf.completer?.name ?? '—'} on ${fmtShort(prf.completed_at)}` : undefined}
+          <span title={isClosed ? `Closed by ${prf.closer?.name ?? '—'} on ${fmtShort(prf.closed_at)}`
+            : isCompleted ? `Completed by ${prf.completer?.name ?? '—'} on ${fmtShort(prf.completed_at)}` : undefined}
             className={`inline-flex items-center px-3 py-1 text-xs font-bold rounded-full border ${PRF_STATUS_STYLES[prf.status]}`}>
             {PRF_STATUS_LABELS[prf.status]}
           </span>
-          {(isApproved || isCompleted) && isProcurementUser && (
+          {(isApproved || isCompleted || isClosed) && isProcurementUser && (
             <button onClick={handlePrint}
               className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-bold rounded-lg transition-all">
               <Printer className="w-3.5 h-3.5" /> Print (.docx)
@@ -332,13 +336,19 @@ export default function PrfDetail() {
             </button>
           )}
           {isApproved && canComplete && (
-            <button onClick={() => changeCompletion(true)} disabled={busy}
+            <button onClick={() => changeCompletion('complete')} disabled={busy}
               className="flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-lg transition-all disabled:opacity-50">
               <BadgeCheck className="w-3.5 h-3.5" /> Mark as Complete
             </button>
           )}
           {isCompleted && canComplete && (
-            <button onClick={() => changeCompletion(false)} disabled={busy}
+            <button onClick={() => changeCompletion('close')} disabled={busy}
+              className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-all disabled:opacity-50">
+              <PackageCheck className="w-3.5 h-3.5" /> Mark as Closed
+            </button>
+          )}
+          {(isCompleted || isClosed) && canComplete && (
+            <button onClick={() => changeCompletion('reopen')} disabled={busy}
               className="flex items-center gap-2 px-3 py-2 bg-white border border-neutral-200 text-neutral-600 text-xs font-bold rounded-lg hover:bg-neutral-50 disabled:opacity-50">
               <RotateCcw className="w-3.5 h-3.5" /> Reopen
             </button>
@@ -533,7 +543,7 @@ export default function PrfDetail() {
             {prf.activities.map(activity => (
               <div key={activity.id} className="px-4 py-3">
                 <p className="text-xs font-bold text-secondary-700">
-                  {{ completed: 'Marked as Completed by', reopened: 'Reopened by' }[activity.action] ?? 'Edited by'} {activity.actor?.name ?? 'Unknown user'}
+                  {{ completed: 'Marked as Completed by', closed: 'Marked as Closed by', reopened: 'Reopened by' }[activity.action] ?? 'Edited by'} {activity.actor?.name ?? 'Unknown user'}
                   <span className="font-normal text-neutral-400"> · {fmtShort(activity.created_at)}</span>
                 </p>
                 <ActivityChanges changes={activity.changes ?? {}} />

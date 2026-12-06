@@ -27,6 +27,7 @@ const STATUS_OPTIONS = [
   ['pending_depot',       'Pending Depot'],
   ['approved',            'Approved'],
   ['completed',           'Completed'],
+  ['closed',              'Closed'],
   ['rejected',            'Rejected'],
   ['cancelled',           'Cancelled'],
 ]
@@ -92,7 +93,8 @@ export default function PrfDashboard() {
   useEffect(() => { fetchAll() }, [fetchAll])
 
   const filtered = useMemo(() => prfs.filter(p => {
-    if (status !== 'all' && p.status !== status) return false
+    // Rejected and Cancelled show only on their own tabs, not under All
+    if (status === 'all' ? ['rejected', 'cancelled'].includes(p.status) : p.status !== status) return false
     if (search.trim()) {
       const q = search.toLowerCase()
       return (
@@ -110,7 +112,7 @@ export default function PrfDashboard() {
     total:    prfs.length,
     pending:  prfs.filter(p => (p.status || '').startsWith('pending')).length,
     action:   myPending.length,
-    approved: prfs.filter(p => ['approved', 'completed'].includes(p.status)).length,
+    approved: prfs.filter(p => ['approved', 'completed', 'closed'].includes(p.status)).length,
     rejected: prfs.filter(p => p.status === 'rejected').length,
   }), [prfs, myPending.length])
 
@@ -132,12 +134,14 @@ export default function PrfDashboard() {
     })
     const approved  = inMonth.filter(p => p.status === 'approved').length
     const completed = inMonth.filter(p => p.status === 'completed').length
+    const closed    = inMonth.filter(p => p.status === 'closed').length
     return {
       label:    date.toLocaleDateString('en', { month: 'short' }),
       total:    inMonth.length,
       approved,
       completed,
-      pending:  Math.max(0, inMonth.length - approved - completed),
+      closed,
+      pending:  Math.max(0, inMonth.length - approved - completed - closed),
     }
   }), [prfs])
   const hasTrendData = monthBuckets.some(month => month.total > 0)
@@ -271,6 +275,7 @@ export default function PrfDashboard() {
           <div className="mt-4 flex flex-wrap items-center gap-4 text-[11px] font-semibold text-neutral-500">
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-primary" /> Approved</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-teal-600" /> Completed</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-600" /> Closed</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-500" /> Pending</span>
           </div>
           <div className="mt-3 h-64">
@@ -285,6 +290,10 @@ export default function PrfDashboard() {
                     <linearGradient id="prfCompleted" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#0D9488" stopOpacity={0.24} />
                       <stop offset="100%" stopColor="#0D9488" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="prfClosed" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#475569" stopOpacity={0.22} />
+                      <stop offset="100%" stopColor="#475569" stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="prfPending" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#F59E0B" stopOpacity={0.20} />
@@ -303,6 +312,7 @@ export default function PrfDashboard() {
                   <Area type="monotone" dataKey="pending" name="Pending" stroke="#F59E0B" strokeWidth={2} fill="url(#prfPending)" activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} />
                   <Area type="monotone" dataKey="approved" name="Approved" stroke="#004A77" strokeWidth={2.4} fill="url(#prfApproved)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
                   <Area type="monotone" dataKey="completed" name="Completed" stroke="#0D9488" strokeWidth={2.4} fill="url(#prfCompleted)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
+                  <Area type="monotone" dataKey="closed" name="Closed" stroke="#475569" strokeWidth={2.4} fill="url(#prfClosed)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (

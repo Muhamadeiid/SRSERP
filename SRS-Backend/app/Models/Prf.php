@@ -27,6 +27,8 @@ class Prf extends Model
         'status',
         'completed_at',
         'completed_by',
+        'closed_at',
+        'closed_by',
         'deleted_by',
     ];
 
@@ -35,11 +37,17 @@ class Prf extends Model
         'material_category' => 'array',
         'notes_images'      => 'array',
         'completed_at'      => 'datetime',
+        'closed_at'         => 'datetime',
     ];
 
     public function completer()
     {
         return $this->belongsTo(User::class, 'completed_by');
+    }
+
+    public function closer()
+    {
+        return $this->belongsTo(User::class, 'closed_by');
     }
 
     public function requester()

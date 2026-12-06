@@ -271,8 +271,8 @@ export default function DashboardPage() {
   }, [reqs])
 
   const pendingPrfs  = useMemo(() => prfs.filter(p => p.status?.startsWith('pending')).length, [prfs])
-  // A completed PRF went through every approval
-  const approvedPrfs = useMemo(() => prfs.filter(p => ['approved', 'completed'].includes(p.status)).length, [prfs])
+  // Completed and closed PRFs went through every approval
+  const approvedPrfs = useMemo(() => prfs.filter(p => ['approved', 'completed', 'closed'].includes(p.status)).length, [prfs])
   const rejectedPrfs = useMemo(() => prfs.filter(p => p.status === 'rejected').length, [prfs])
 
   const totalStaff  = empStats?.total_employees ?? employees.length
