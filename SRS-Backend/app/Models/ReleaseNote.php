@@ -10,6 +10,8 @@ class ReleaseNote extends Model
 
     protected $fillable = [
         'prn_number',
+        'kind',
+        'rotable_release',
         'date',
         'type',
         'plan_status',

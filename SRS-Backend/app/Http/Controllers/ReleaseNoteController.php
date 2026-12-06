@@ -91,6 +91,9 @@ class ReleaseNoteController extends Controller
         if ($request->filled('status')) {
             $query->where('status', $request->status);
         }
+        if ($request->filled('kind')) {
+            $query->where('kind', $request->kind);
+        }
         if ($request->filled('search')) {
             $term = '%' . $request->search . '%';
             $query->where(function ($q) use ($term) {
@@ -156,6 +159,7 @@ class ReleaseNoteController extends Controller
                 'status'                   => 'pending',
                 'created_by'               => $user->id,
             ] + $this->requesterAttributes($v->validated()));
+            $note->refresh();   // column defaults (kind) in the response
 
             $no = 0;
             foreach ($v->validated()['items'] as $row) {
@@ -165,6 +169,7 @@ class ReleaseNoteController extends Controller
                     'item_name'       => $row['item_name'],
                     'unit'            => $row['unit'] ?? null,
                     'qty_requested'   => $row['qty_requested'] ?? null,
+                    'serial_no'       => $row['serial_no'] ?? null,
                     'code'            => $this->catalogueCode($row),
                 ] + $this->receiverAttributes($row));
             }
@@ -408,6 +413,9 @@ class ReleaseNoteController extends Controller
             'items.*.receiver_employee_id' => 'nullable|exists:employees,id',
             'items.*.receiver_name' => 'nullable|string|max:255',
             'items.*.receiver_title' => 'nullable|string|max:255',
+            'items.*.serial_no'     => 'nullable|string|max:255',
+            'kind'                  => 'nullable|in:new,rotable',
+            'rotable_release'       => 'nullable|in:return,final',
             'trainset_asset_name'   => 'nullable|string|max:255',
             'work_order'            => 'nullable|string|max:255',
             'type'                  => 'nullable|in:pm,cm',
@@ -419,13 +427,16 @@ class ReleaseNoteController extends Controller
     private function requesterAttributes(array $data): array
     {
         $attributes = [];
-        foreach (['trainset_asset_name', 'work_order', 'type', 'plan_status', 'over_plan_reason'] as $key) {
+        foreach (['kind', 'trainset_asset_name', 'work_order', 'type', 'plan_status', 'over_plan_reason', 'rotable_release'] as $key) {
             if (array_key_exists($key, $data)) {
                 $attributes[$key] = $data[$key];
             }
         }
         if (array_key_exists('plan_status', $attributes) && $attributes['plan_status'] !== 'over_plan') {
             $attributes['over_plan_reason'] = null;
+        }
+        if (array_key_exists('kind', $attributes) && $attributes['kind'] === null) {
+            $attributes['kind'] = 'new';
         }
 
         return $attributes;
@@ -438,6 +449,7 @@ class ReleaseNoteController extends Controller
             'type'                      => 'nullable|in:pm,cm',
             'plan_status'               => 'nullable|in:plan,over_plan',
             'over_plan_reason'          => 'nullable|string|max:500',
+            'rotable_release'           => 'nullable|in:return,final',
             'trainset_asset_name'       => 'nullable|string|max:255',
             'work_order'                => 'nullable|string|max:255',
             'inventory_specialist_date' => 'nullable|date',
@@ -455,6 +467,7 @@ class ReleaseNoteController extends Controller
             'type'                => 'nullable|in:pm,cm',
             'plan_status'         => 'nullable|in:plan,over_plan',
             'over_plan_reason'    => 'nullable|string|max:500',
+            'rotable_release'     => 'nullable|in:return,final',
             'store_remark'        => 'nullable|string|max:500',
         ];
     }
@@ -468,6 +481,7 @@ class ReleaseNoteController extends Controller
             'items.*.qty_requested'        => 'nullable|numeric|min:0',
             'items.*.code'                 => 'nullable|string|max:100',
             'items.*.qty_released'         => 'nullable|numeric|min:0',
+            'items.*.serial_no'            => 'nullable|string|max:255',
             'items.*.qty_returned'         => 'nullable|numeric|min:0',
             'items.*.actual_qty'           => 'nullable|numeric|min:0',
             'items.*.check_type'           => 'nullable|string|max:100',
@@ -482,7 +496,7 @@ class ReleaseNoteController extends Controller
     private function fulfilAttributes(array $data): array
     {
         $attributes = [];
-        foreach (['date', 'type', 'plan_status', 'over_plan_reason', 'trainset_asset_name',
+        foreach (['date', 'type', 'plan_status', 'over_plan_reason', 'rotable_release', 'trainset_asset_name',
                   'work_order', 'inventory_specialist_date', 'store_remark'] as $key) {
             if (array_key_exists($key, $data)) {
                 $attributes[$key] = $data[$key];
@@ -496,7 +510,7 @@ class ReleaseNoteController extends Controller
     {
         $attributes = [];
         foreach (['date', 'trainset_asset_name', 'work_order', 'type',
-                  'plan_status', 'over_plan_reason', 'store_remark'] as $key) {
+                  'plan_status', 'over_plan_reason', 'rotable_release', 'store_remark'] as $key) {
             if (array_key_exists($key, $data)) {
                 $attributes[$key] = $data[$key];
             }
@@ -545,6 +559,7 @@ class ReleaseNoteController extends Controller
 
             if (!$storeSide) {
                 $attributes += $this->receiverAttributes($row, $previous);
+                $attributes['serial_no'] = array_key_exists('serial_no', $row) ? $row['serial_no'] : $previous?->serial_no;
             }
 
             if (!$storeSide && $previous) {
@@ -557,6 +572,7 @@ class ReleaseNoteController extends Controller
                 $attributes += [
                     'code'                 => $row['code'] ?? null,
                     'qty_released'         => $row['qty_released'] ?? null,
+                    'serial_no'            => $row['serial_no'] ?? null,
                     'qty_returned'         => $row['qty_returned'] ?? null,
                     'actual_qty'           => $row['actual_qty'] ?? null,
                     'check_type'           => $row['check_type'] ?? null,
@@ -685,14 +701,14 @@ class ReleaseNoteController extends Controller
 
     /** Fields worth logging when they change on the header. */
     private const HEADER_FIELDS = [
-        'date', 'type', 'plan_status', 'over_plan_reason', 'trainset_asset_name',
+        'date', 'type', 'plan_status', 'over_plan_reason', 'rotable_release', 'trainset_asset_name',
         'work_order', 'store_remark',
     ];
 
     /** Fields worth logging when they change on an item row. */
     private const ITEM_FIELDS = [
         'item_name', 'unit', 'qty_requested', 'code',
-        'qty_released', 'qty_returned', 'actual_qty',
+        'qty_released', 'serial_no', 'qty_returned', 'actual_qty',
         'check_type', 'receiver_name', 'receiver_title',
     ];
 

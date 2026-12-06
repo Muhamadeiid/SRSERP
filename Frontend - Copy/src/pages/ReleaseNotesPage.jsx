@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import {
-  Boxes, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, ClipboardCheck, Download,
+  Boxes, Check, CheckCircle2, CircleDot, Package, ChevronLeft, ChevronRight, CircleDashed, ClipboardCheck, Download,
   FileOutput, Inbox, Loader2, Lock, Plus, RotateCcw, Search, Send, Trash2, X, XCircle,
 } from 'lucide-react'
 import {
@@ -50,7 +50,7 @@ const FIELD_LABEL = {
   check_type: 'Check type', receiver_name: 'Receiver', receiver_title: 'Receiver title',
   date: 'Date', trainset_asset_name: 'Trainset / Asset', work_order: 'Work order',
   type: 'Type', plan_status: 'Status', over_plan_reason: 'Over-plan reason',
-  store_remark: 'Store note',
+  store_remark: 'Store note', serial_no: 'SN', rotable_release: 'Return / final release',
 }
 
 const val = v => (v === null || v === undefined || v === '' ? '—' : String(v))
@@ -218,7 +218,7 @@ function TickBox({ checked, label, disabled, onClick }) {
 }
 
 /** Trainset, work order, PM/CM and Plan/Over plan — shared by the requester and the store. */
-function JobDetails({ form, set, disabled = false, lead = null, trail = null }) {
+function JobDetails({ form, set, disabled = false, lead = null, trail = null, rotable = false }) {
   const tick = (group, value, label) => <TickBox
     key={value}
     checked={form[group] === value}
@@ -233,11 +233,16 @@ function JobDetails({ form, set, disabled = false, lead = null, trail = null }) 
     <label><span className={labelClass}>Work order</span><input disabled={disabled} className={inputClass} maxLength={255} value={form.work_order} onChange={e => set('work_order', e.target.value)} /></label>
     {trail}
     <div><span className={labelClass}>Type</span><div className="flex gap-4 pt-1">{tick('type', 'pm', 'PM')}{tick('type', 'cm', 'CM')}</div></div>
-    <div><span className={labelClass}>Status</span><div className="flex gap-4 pt-1">{tick('plan_status', 'plan', 'Plan')}{tick('plan_status', 'over_plan', 'Over plan')}</div></div>
-    <label className="md:col-span-2">
-      <span className={labelClass}>Reason if not in plan</span>
-      <input className={inputClass} maxLength={500} disabled={disabled || form.plan_status !== 'over_plan'} value={form.over_plan_reason} onChange={e => set('over_plan_reason', e.target.value)} />
-    </label>
+    {rotable ? <>
+      <div><span className={labelClass}>Status</span><div className="flex gap-4 pt-1"><TickBox checked label="Rotatable" disabled onClick={() => {}} /></div></div>
+      <div className="md:col-span-2"><span className={labelClass}>Return or final release</span><div className="flex gap-4 pt-1">{tick('rotable_release', 'return', 'Return')}{tick('rotable_release', 'final', 'Final release')}</div></div>
+    </> : <>
+      <div><span className={labelClass}>Status</span><div className="flex gap-4 pt-1">{tick('plan_status', 'plan', 'Plan')}{tick('plan_status', 'over_plan', 'Over plan')}</div></div>
+      <label className="md:col-span-2">
+        <span className={labelClass}>Reason if not in plan</span>
+        <input className={inputClass} maxLength={500} disabled={disabled || form.plan_status !== 'over_plan'} value={form.over_plan_reason} onChange={e => set('over_plan_reason', e.target.value)} />
+      </label>
+    </>}
   </div>
 }
 
@@ -247,10 +252,47 @@ const jobDetailsOf = note => ({
   type: note?.type || '',
   plan_status: note?.plan_status || '',
   over_plan_reason: note?.over_plan_reason || '',
+  rotable_release: note?.rotable_release || '',
 })
 
+/** The two release note forms: parts (F06) and rotable units (F19). */
+const KINDS = {
+  new: { label: 'New parts', form: 'SRS-INV-P01-F06', title: 'Request parts' },
+  rotable: { label: 'Rotable', form: 'SRS-INV-P01-F19', title: 'Request a rotable' },
+}
+const isRotable = note => note?.kind === 'rotable'
+
+/** First step of "Request parts": which form? */
+function KindChooser({ onPick, onClose }) {
+  const option = (kind, Icon, text) => <button
+    type="button"
+    onClick={() => onPick(kind)}
+    className="flex w-full items-start gap-4 rounded-lg border border-neutral-200 p-4 text-left transition hover:border-primary hover:bg-primary/5"
+  >
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Icon className="h-6 w-6" /></span>
+    <span>
+      <strong className="block text-secondary">{KINDS[kind].label}</strong>
+      <span className="block text-xs text-neutral-500">{text}</span>
+      <span className="mt-1 block font-mono text-[11px] text-neutral-400">{KINDS[kind].form}</span>
+    </span>
+  </button>
+
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-3" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <div className="w-full max-w-md rounded-lg bg-white shadow-2xl">
+      <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
+        <h2 className="text-lg font-bold text-secondary">New release note</h2>
+        <button type="button" onClick={onClose} className="rounded-md p-2 text-neutral-400 hover:bg-neutral-100" aria-label="Close"><X className="h-5 w-5" /></button>
+      </div>
+      <div className="space-y-3 p-5">
+        {option('new', Package, 'Spare parts and consumables — Release Note')}
+        {option('rotable', CircleDot, 'Rotable units with their serial number — Rotatable Release Note')}
+      </div>
+    </div>
+  </div>
+}
+
 const emptyItem = () => ({
-  item_name: '', inventory_item_id: '', qty_requested: '', unit: '', code: '', qty_released: '', qty_returned: '',
+  item_name: '', inventory_item_id: '', qty_requested: '', unit: '', code: '', qty_released: '', serial_no: '', qty_returned: '',
   actual_qty: '', actual_touched: false, check_type: '',
   receiver_employee_id: '', receiver_name: '', receiver_title: '',
 })
@@ -327,7 +369,9 @@ function ReceiverPicker({ value, onPick }) {
 }
 
 /** Stage 1 — the requesting engineer lists what they need. */
-function RequestModal({ note, readOnly = false, onClose, onSaved }) {
+function RequestModal({ note, kind: newKind = 'new', readOnly = false, onClose, onSaved }) {
+  const kind = note?.kind || newKind
+  const rotable = kind === 'rotable'
   const user = useSelector(state => state.auth.user)
   // Store staff open every request in read-only mode; the requester edits
   // their own note until it is approved.
@@ -351,6 +395,8 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
     setSaving(true); setError('')
     const blank = value => (value.trim() === '' ? null : value.trim())
     const payload = {
+      kind,
+      rotable_release: rotable ? (job.rotable_release || null) : null,
       trainset_asset_name: blank(job.trainset_asset_name),
       work_order: blank(job.work_order),
       type: job.type || null,
@@ -361,6 +407,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
         inventory_item_id: item.inventory_item_id || null,
         qty_requested: item.qty_requested === '' ? null : item.qty_requested,
         unit: item.unit || null,
+        serial_no: rotable ? (item.serial_no?.trim() || null) : null,
         receiver_employee_id: item.receiver_employee_id || null,
         receiver_name: item.receiver_name?.trim() || null,
         receiver_title: item.receiver_employee_id ? null : (item.receiver_title || null),
@@ -380,8 +427,8 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
     <form onSubmit={submit} className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-lg bg-white shadow-2xl">
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-neutral-200 bg-white px-5 py-4">
         <div>
-          <h2 className="text-lg font-bold text-secondary">{note ? `Edit request ${note.prn_number}` : 'Request parts'}</h2>
-          <p className="text-xs text-neutral-400">Release Note · SRS-INV-P01-F06</p>
+          <h2 className="text-lg font-bold text-secondary">{note ? `Edit request ${note.prn_number}` : KINDS[kind].title}</h2>
+          <p className="text-xs text-neutral-400">{rotable ? 'Rotatable Release Note' : 'Release Note'} · {KINDS[kind].form}</p>
         </div>
         <button type="button" onClick={onClose} className="rounded-md p-2 text-neutral-400 hover:bg-neutral-100" aria-label="Close"><X className="h-5 w-5" /></button>
       </div>
@@ -399,7 +446,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
 
         <div>
           <span className={labelClass}>Job details <span className="normal-case tracking-normal text-neutral-400">(optional)</span></span>
-          <JobDetails form={job} set={setJobField} disabled={locked} />
+          <JobDetails form={job} set={setJobField} disabled={locked} rotable={rotable} />
         </div>
 
 
@@ -414,6 +461,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
                   <th className="px-3 py-2 text-left font-semibold">Item name / اسم البند</th>
                   <th className="w-24 px-3 py-2 text-left font-semibold">Qty / كميه</th>
                   <th className="w-28 px-3 py-2 text-left font-semibold">Unit / وحده</th>
+                  {rotable && <th className="w-36 px-3 py-2 text-left font-semibold">SN</th>}
                   <th className="w-56 px-3 py-2 text-left font-semibold">Receiver / المستلم</th>
                   <th className="w-10" />
                 </tr>
@@ -449,6 +497,9 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
                       {unitOptions(item.unit).map(unit => <option key={unit} value={unit}>{unit}</option>)}
                     </select>
                   </td>
+                  {rotable && <td className="px-1 py-1">
+                    <input disabled={locked} className={gridInput} maxLength={255} placeholder="Serial no." value={item.serial_no || ''} onChange={e => setItem(index, { serial_no: e.target.value })} />
+                  </td>}
                   <td className="px-1 py-1">
                     {locked
                       ? <span className="px-2 text-sm">{twoNames(item.receiver_name) || '—'}</span>
@@ -496,6 +547,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
  * release or reject, they can only mark the note ready for approval.
  */
 function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
+  const rotable = isRotable(note)
   const [form, setForm] = useState(() => ({
     date: String(note.date || '').slice(0, 10),
     ...jobDetailsOf(note),
@@ -509,6 +561,7 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
       qty_requested: item.qty_requested ?? '',
       // Nothing issued yet? Start from what the engineer asked for.
       qty_released: item.qty_released ?? (item.qty_requested ?? ''),
+      serial_no: item.serial_no || '',
       qty_returned: item.qty_returned ?? '',
       actual_qty: item.actual_qty ?? '',
       actual_touched: item.actual_qty !== null && item.actual_qty !== undefined,
@@ -564,13 +617,14 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
     const payload = {
       date: blank(form.date), type: blank(form.type), plan_status: blank(form.plan_status),
       over_plan_reason: blank(form.over_plan_reason),
+      rotable_release: rotable ? blank(form.rotable_release) : null,
       trainset_asset_name: blank(form.trainset_asset_name), work_order: blank(form.work_order),
       inventory_specialist_date: blank(form.inventory_specialist_date),
       store_remark: blank(form.store_remark),
       items: form.items.filter(item => item.item_name.trim()).map(item => ({
         item_name: item.item_name, unit: blank(item.unit),
         qty_requested: blank(item.qty_requested), code: blank(item.code),
-        qty_released: blank(item.qty_released), qty_returned: blank(item.qty_returned),
+        qty_released: blank(item.qty_released), serial_no: blank(item.serial_no), qty_returned: blank(item.qty_returned),
         actual_qty: blank(item.actual_qty), check_type: blank(item.check_type),
         receiver_employee_id: blank(item.receiver_employee_id),
         receiver_name: blank(item.receiver_name), receiver_title: blank(item.receiver_title),
@@ -605,7 +659,9 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
     <form onSubmit={submit} className="my-4 w-full max-w-6xl rounded-lg bg-white shadow-2xl">
       <div className="sticky top-0 z-20 flex items-center justify-between border-b border-neutral-200 bg-white px-5 py-4">
         <div>
-          <h2 className="text-lg font-bold text-secondary">{note.prn_number}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-secondary">{note.prn_number}
+            {rotable && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700">Rotable</span>}
+          </h2>
           <p className="text-xs text-neutral-400">
             Requested by {note.requested_by_name || '—'} · {day(note.requested_by_date)}
             {' · '}
@@ -624,12 +680,13 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
         <JobDetails
           form={form}
           set={set}
+          rotable={rotable}
           lead={<label><span className={labelClass}>Date</span><input type="date" className={inputClass} value={form.date} onChange={e => set('date', e.target.value)} /></label>}
           trail={<label><span className={labelClass}>Issue date</span><input type="date" className={inputClass} value={form.inventory_specialist_date} onChange={e => set('inventory_specialist_date', e.target.value)} /></label>}
         />
 
         <div className="overflow-x-auto rounded-md border border-neutral-200">
-          <table className="w-full min-w-[1400px] text-sm">
+          <table className={`w-full text-sm ${rotable ? 'min-w-[1150px]' : 'min-w-[1400px]'}`}>
             <thead className="bg-neutral-50 text-xs uppercase text-neutral-500">
               <tr>
                 <th className="w-8 px-2 py-2 text-left font-semibold">#</th>
@@ -638,9 +695,11 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
                 <th className="w-24 px-2 py-2 text-left font-semibold">Unit</th>
                 <th className="w-20 px-2 py-2 text-left font-semibold">Requested</th>
                 <th className="w-20 px-2 py-2 text-left font-semibold">Released</th>
-                <th className="w-20 px-2 py-2 text-left font-semibold">Returned</th>
-                <th className="w-20 px-2 py-2 text-left font-semibold">Actual</th>
-                <th className="w-24 px-2 py-2 text-left font-semibold">Check type</th>
+                {rotable ? <th className="w-40 px-2 py-2 text-left font-semibold">SN</th> : <>
+                  <th className="w-20 px-2 py-2 text-left font-semibold">Returned</th>
+                  <th className="w-20 px-2 py-2 text-left font-semibold">Actual</th>
+                  <th className="w-24 px-2 py-2 text-left font-semibold">Check type</th>
+                </>}
                 <th className="w-52 px-2 py-2 text-left font-semibold">Receiver</th>
                 <th className="w-40 px-2 py-2 text-left font-semibold">Title</th>
                 <th className="w-8" aria-label="Remove row" />
@@ -669,9 +728,13 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
                 </td>
                 <td className="px-2 py-1 text-neutral-500">{item.qty_requested === '' ? '—' : item.qty_requested}</td>
                 <td className="px-1 py-1"><input type="number" min="0" step="any" className={gridInput} value={item.qty_released} onChange={e => setItem(index, { qty_released: e.target.value })} /></td>
-                <td className="px-1 py-1"><input type="number" min="0" step="any" className={gridInput} value={item.qty_returned} onChange={e => setItem(index, { qty_returned: e.target.value })} /></td>
-                <td className="px-1 py-1"><input type="number" min="0" step="any" className={gridInput} value={item.actual_qty} onChange={e => setItem(index, { actual_qty: e.target.value, actual_touched: true })} /></td>
-                <td className="px-1 py-1"><input className={gridInput} maxLength={100} value={item.check_type} onChange={e => setItem(index, { check_type: e.target.value })} /></td>
+                {rotable
+                  ? <td className="px-1 py-1"><input className={gridInput} maxLength={255} placeholder="Serial no." value={item.serial_no} onChange={e => setItem(index, { serial_no: e.target.value })} /></td>
+                  : <>
+                    <td className="px-1 py-1"><input type="number" min="0" step="any" className={gridInput} value={item.qty_returned} onChange={e => setItem(index, { qty_returned: e.target.value })} /></td>
+                    <td className="px-1 py-1"><input type="number" min="0" step="any" className={gridInput} value={item.actual_qty} onChange={e => setItem(index, { actual_qty: e.target.value, actual_touched: true })} /></td>
+                    <td className="px-1 py-1"><input className={gridInput} maxLength={100} value={item.check_type} onChange={e => setItem(index, { check_type: e.target.value })} /></td>
+                  </>}
                 <td className="px-1 py-1">
                   <ReceiverPicker
                     value={item.receiver_name}
@@ -784,6 +847,9 @@ export default function ReleaseNotesPage() {
   const [type, setType] = useState('')
   const [page, setPage] = useState(1)
   const [requesting, setRequesting] = useState(undefined)
+  const [choosing, setChoosing] = useState(false)
+  const [newKind, setNewKind] = useState('new')
+  const [kindFilter, setKindFilter] = useState('')
   const [fulfilling, setFulfilling] = useState(null)
   const [specialist, setSpecialist] = useState(null)
 
@@ -814,12 +880,13 @@ export default function ReleaseNotesPage() {
     return notes.filter(note =>
       (status === 'all' || note.status === status)
       && (!type || note.type === type)
+      && (!kindFilter || (note.kind || 'new') === kindFilter)
       && (!term || [note.prn_number, note.trainset_asset_name, note.work_order, note.requested_by_name,
         ...(note.items || []).flatMap(item => [item.item_name, item.code])]
         .filter(Boolean).join(' ').toLowerCase().includes(term)))
-  }, [notes, search, status, type])
+  }, [notes, search, status, type, kindFilter])
 
-  useEffect(() => setPage(1), [search, status, type])
+  useEffect(() => setPage(1), [search, status, type, kindFilter])
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
   const visible = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
@@ -859,7 +926,7 @@ export default function ReleaseNotesPage() {
                 : 'Your part requests and where they stand'} · SRS-INV-P01-F06
         </p>
       </div>
-      {!canView && tab === 'notes' && <button onClick={() => setRequesting(null)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-primary/90">
+      {!canView && tab === 'notes' && <button onClick={() => setChoosing(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-primary/90">
         <Plus className="h-4 w-4" />Request parts
       </button>}
     </div>
@@ -890,6 +957,13 @@ export default function ReleaseNotesPage() {
           <input className={`${inputClass} pl-9`} placeholder="Search PRN, trainset, work order, engineer, item or code…" value={search} onChange={e => setSearch(e.target.value)} />
         </label>
         <div className="flex rounded-md border border-neutral-200 bg-white p-0.5 text-xs font-semibold">
+          {[['', 'All forms'], ['new', 'New parts'], ['rotable', 'Rotable']].map(([key, label]) => <button
+            key={label}
+            onClick={() => setKindFilter(key)}
+            className={`rounded px-3 py-1.5 ${kindFilter === key ? 'bg-secondary text-white' : 'text-neutral-500 hover:text-secondary'}`}
+          >{label}</button>)}
+        </div>
+        <div className="flex rounded-md border border-neutral-200 bg-white p-0.5 text-xs font-semibold">
           {[['', 'All types'], ['pm', 'PM'], ['cm', 'CM']].map(([key, label]) => <button
             key={label}
             onClick={() => setType(key)}
@@ -916,6 +990,7 @@ export default function ReleaseNotesPage() {
                     <td className="px-4 py-3">
                       <strong className="block whitespace-nowrap font-mono text-sm text-primary">{note.prn_number}</strong>
                       <span className="text-xs text-neutral-500">{day(note.date)}</span>
+                      {isRotable(note) && <span className="ml-1.5 rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">Rotable</span>}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
@@ -971,8 +1046,13 @@ export default function ReleaseNotesPage() {
       </div>
     </>}
 
+    {choosing && <KindChooser
+      onClose={() => setChoosing(false)}
+      onPick={kind => { setChoosing(false); setNewKind(kind); setRequesting(null) }}
+    />}
     {requesting !== undefined && <RequestModal
       note={requesting}
+      kind={newKind}
       readOnly={canView && !!requesting && requesting.created_by !== user?.id}
       onClose={() => setRequesting(undefined)}
       onSaved={() => { setRequesting(undefined); load() }}

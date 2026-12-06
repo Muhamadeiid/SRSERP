@@ -129,6 +129,32 @@ class ReleaseNoteRequesterTest extends TestCase
         $this->postJson("/api/release-notes/{$id}/action", ['action' => 'reject', 'remark' => 'x'])->assertForbidden();
     }
 
+    public function test_a_rotable_note_keeps_its_own_fields(): void
+    {
+        Sanctum::actingAs($this->user('staff'));
+        $note = $this->postJson('/api/release-notes', [
+            'kind' => 'rotable',
+            'rotable_release' => 'return',
+            'items' => [['item_name' => 'Traction motor', 'qty_requested' => 1, 'serial_no' => 'SN-0042']],
+        ])->assertCreated()->json('data');
+
+        $this->assertSame('rotable', $note['kind']);
+        $this->assertSame('return', $note['rotable_release']);
+        $this->assertSame('SN-0042', $note['items'][0]['serial_no']);
+
+        // The store fills or corrects the serial number when it issues the unit
+        Sanctum::actingAs($this->user('store_staff'));
+        $this->putJson("/api/release-notes/{$note['id']}", [
+            'rotable_release' => 'final',
+            'items' => [['item_name' => 'Traction motor', 'qty_requested' => 1, 'qty_released' => 1, 'serial_no' => 'SN-0043']],
+        ])->assertOk()->assertJsonPath('data.rotable_release', 'final')->assertJsonPath('data.items.0.serial_no', 'SN-0043');
+
+        // A plain note stays "new"
+        Sanctum::actingAs($this->user('staff'));
+        $this->postJson('/api/release-notes', ['items' => [['item_name' => 'O-ring']]])
+            ->assertCreated()->assertJsonPath('data.kind', 'new');
+    }
+
     public function test_rejecting_needs_a_reason(): void
     {
         Sanctum::actingAs($this->user('staff'));

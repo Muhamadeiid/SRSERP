@@ -16,6 +16,7 @@ class ReleaseNoteItem extends Model
         'unit',
         'qty_requested',
         'qty_released',
+        'serial_no',
         'qty_returned',
         'actual_qty',
         'check_type',
