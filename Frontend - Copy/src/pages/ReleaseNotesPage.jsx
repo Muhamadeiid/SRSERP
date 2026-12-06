@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import {
-  Check, Download, FileOutput, Loader2, Plus, RotateCcw, Search, Send, Trash2, X,
+  Boxes, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, ClipboardCheck, Download,
+  FileOutput, Inbox, Loader2, Lock, Plus, RotateCcw, Search, Send, Trash2, X, XCircle,
 } from 'lucide-react'
 import {
   createReleaseNote, deleteReleaseNote, getInventorySpecialist,
@@ -9,8 +10,12 @@ import {
 } from '../services/releaseNoteService'
 import { searchEmployees } from '../services/employeeService'
 import { generateReleaseNote } from '../utils/generateReleaseNote'
+import ItemNamePicker from '../components/releaseNotes/ItemNamePicker'
+import ItemsCatalog from '../components/releaseNotes/ItemsCatalog'
 
 const UNITS = ['PCS', 'EA', 'Set', 'Meter', 'Liter', 'KG', 'Box', 'Roll', 'Pair', 'Drum']
+/** The unit list plus whatever unit the items list gave this row (e.g. Ltr). */
+const unitOptions = unit => (unit && !UNITS.includes(unit) ? [...UNITS, unit] : UNITS)
 
 const inputClass = 'w-full rounded-md border border-neutral-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10'
 const gridInput = 'w-full min-w-0 rounded border border-transparent bg-transparent px-2 py-1.5 text-sm outline-none hover:border-neutral-200 focus:border-primary focus:bg-white'
@@ -244,7 +249,7 @@ const jobDetailsOf = note => ({
 })
 
 const emptyItem = () => ({
-  item_name: '', qty_requested: '', unit: '', code: '', qty_released: '', qty_returned: '',
+  item_name: '', inventory_item_id: '', qty_requested: '', unit: '', code: '', qty_released: '', qty_returned: '',
   actual_qty: '', actual_touched: false, check_type: '',
   receiver_employee_id: '', receiver_name: '', receiver_title: '',
 })
@@ -330,6 +335,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
       over_plan_reason: job.plan_status === 'over_plan' ? blank(job.over_plan_reason) : null,
       items: rows.map(item => ({
         item_name: item.item_name.trim(),
+        inventory_item_id: item.inventory_item_id || null,
         qty_requested: item.qty_requested === '' ? null : item.qty_requested,
         unit: item.unit || null,
       })),
@@ -381,6 +387,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
               <thead className="bg-neutral-50 text-xs uppercase text-neutral-500">
                 <tr>
                   <th className="w-10 px-3 py-2 text-left font-semibold">#</th>
+                  <th className="w-28 px-3 py-2 text-left font-semibold">Code / الكود</th>
                   <th className="px-3 py-2 text-left font-semibold">Item name / اسم البند</th>
                   <th className="w-24 px-3 py-2 text-left font-semibold">Qty / كميه</th>
                   <th className="w-32 px-3 py-2 text-left font-semibold">Unit / وحده</th>
@@ -390,8 +397,24 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
               <tbody>
                 {items.map((item, index) => <tr key={index} className="border-t border-neutral-100">
                   <td className="px-3 py-1 text-neutral-400">{index + 1}</td>
+                  <td className="px-3 py-1">
+                    {item.code
+                      ? <span className="rounded bg-secondary/10 px-1.5 py-0.5 font-mono text-[11px] font-bold text-secondary">{item.code}</span>
+                      : <span className="text-xs text-neutral-300">—</span>}
+                  </td>
                   <td className="px-1 py-1">
-                    <input autoFocus={index === 0} disabled={locked} className={gridInput} maxLength={500} placeholder="e.g. Brake pad set" value={item.item_name} onChange={e => setItem(index, { item_name: e.target.value })} />
+                    <ItemNamePicker
+                      autoFocus={index === 0 && !note}
+                      disabled={locked}
+                      className={gridInput}
+                      placeholder="Start typing — pick from the list"
+                      value={item.item_name}
+                      onType={name => setItem(index, { item_name: name, inventory_item_id: '', code: '' })}
+                      onPick={picked => setItem(index, {
+                        item_name: picked.description, inventory_item_id: picked.id, code: picked.item_code,
+                        ...(picked.unit ? { unit: picked.unit } : {}),
+                      })}
+                    />
                   </td>
                   <td className="px-1 py-1">
                     <input type="number" min="0" step="any" disabled={locked} className={gridInput} placeholder="0" value={item.qty_requested} onChange={e => setItem(index, { qty_requested: e.target.value })} />
@@ -399,7 +422,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
                   <td className="px-1 py-1">
                     <select className={gridInput} disabled={locked} value={item.unit} onChange={e => setItem(index, { unit: e.target.value })}>
                       <option value="">—</option>
-                      {UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                      {unitOptions(item.unit).map(unit => <option key={unit} value={unit}>{unit}</option>)}
                     </select>
                   </td>
                   <td className="px-1 py-1">
@@ -415,7 +438,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
         </div>
 
         <p className="text-xs text-neutral-500">
-          The store keeper fills in the code, quantities, check type and receiver when the parts are issued.
+          Pick the item from the suggestions and its code fills in. A name that is not in the list is saved without a code — the store adds it.
         </p>
       </div>
 
@@ -577,11 +600,21 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
               {form.items.map((item, index) => <tr key={index} className="group border-t border-neutral-100">
                 <td className="px-2 py-1 text-neutral-400">{index + 1}</td>
                 <td className="px-1 py-1"><input className={gridInput} maxLength={100} value={item.code} onChange={e => setItem(index, { code: e.target.value })} /></td>
-                <td className="px-1 py-1"><input className={gridInput} maxLength={500} value={item.item_name} onChange={e => setItem(index, { item_name: e.target.value })} /></td>
+                <td className="px-1 py-1">
+                  <ItemNamePicker
+                    className={gridInput}
+                    value={item.item_name}
+                    onType={name => setItem(index, { item_name: name })}
+                    onPick={picked => setItem(index, {
+                      item_name: picked.description, code: picked.item_code,
+                      ...(picked.unit ? { unit: picked.unit } : {}),
+                    })}
+                  />
+                </td>
                 <td className="px-1 py-1">
                   <select className={gridInput} value={item.unit} onChange={e => setItem(index, { unit: e.target.value })}>
                     <option value="">—</option>
-                    {UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                    {unitOptions(item.unit).map(unit => <option key={unit} value={unit}>{unit}</option>)}
                   </select>
                 </td>
                 <td className="px-2 py-1 text-neutral-500">{item.qty_requested === '' ? '—' : item.qty_requested}</td>
@@ -660,15 +693,48 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
   </div>
 }
 
+const PAGE_SIZE = 20
+
+/** Status cards across the top of the list — each one is also a filter. */
+const STATUS_CARDS = [
+  { key: 'all', label: 'All notes', Icon: FileOutput, tone: 'text-secondary bg-secondary/10' },
+  { key: 'pending', label: 'Pending store', Icon: CircleDashed, tone: 'text-amber-700 bg-amber-50' },
+  { key: 'ready_for_approval', label: 'Ready for approval', Icon: ClipboardCheck, tone: 'text-indigo-700 bg-indigo-50' },
+  { key: 'released', label: 'Released', Icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50' },
+  { key: 'rejected', label: 'Rejected', Icon: XCircle, tone: 'text-red-700 bg-red-50' },
+  { key: 'closed', label: 'Closed', Icon: Lock, tone: 'text-neutral-600 bg-neutral-100' },
+]
+const statusDot = {
+  pending: 'bg-amber-500', ready_for_approval: 'bg-indigo-500', released: 'bg-emerald-500',
+  rejected: 'bg-red-500', closed: 'bg-neutral-400',
+}
+
+const initials = name => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase()
+
+/** "5 min ago", "3 h ago", "2 d ago", then the date. */
+const ago = value => {
+  if (!value) return '—'
+  const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 1440) return `${Math.round(minutes / 60)} h ago`
+  if (minutes < 10080) return `${Math.round(minutes / 1440)} d ago`
+  return day(value)
+}
+
 export default function ReleaseNotesPage() {
   const user = useSelector(state => state.auth.user)
   const [notes, setNotes] = useState([])
   const [canFulfil, setCanFulfil]  = useState(false)
   const [canPrepare, setCanPrepare] = useState(false)
   const [canView, setCanView]       = useState(false)
+  const [canManageItems, setCanManageItems] = useState(false)
+  const [tab, setTab] = useState('notes')
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('all')
+  const [type, setType] = useState('')
+  const [page, setPage] = useState(1)
   const [requesting, setRequesting] = useState(undefined)
   const [fulfilling, setFulfilling] = useState(null)
   const [specialist, setSpecialist] = useState(null)
@@ -681,6 +747,7 @@ export default function ReleaseNotesPage() {
         setCanFulfil(result.canFulfil)
         setCanPrepare(result.canPrepare)
         setCanView(result.canView)
+        setCanManageItems(result.canManageItems)
       })
       .catch(() => setNotes([]))
       .finally(() => setLoading(false))
@@ -689,11 +756,24 @@ export default function ReleaseNotesPage() {
   useEffect(load, [load])
   useEffect(() => { getInventorySpecialist().then(setSpecialist).catch(() => setSpecialist(null)) }, [])
 
-  const shown = useMemo(() => notes.filter(note =>
-    (status === 'all' || note.status === status)
-    && `${note.prn_number} ${note.trainset_asset_name || ''} ${note.work_order || ''} ${note.requested_by_name || ''}`
-      .toLowerCase().includes(search.toLowerCase())
-  ), [notes, search, status])
+  const counts = useMemo(() => notes.reduce((acc, note) => {
+    acc[note.status] = (acc[note.status] || 0) + 1
+    return acc
+  }, { all: notes.length }), [notes])
+
+  const shown = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    return notes.filter(note =>
+      (status === 'all' || note.status === status)
+      && (!type || note.type === type)
+      && (!term || [note.prn_number, note.trainset_asset_name, note.work_order, note.requested_by_name,
+        ...(note.items || []).flatMap(item => [item.item_name, item.code])]
+        .filter(Boolean).join(' ').toLowerCase().includes(term)))
+  }, [notes, search, status, type])
+
+  useEffect(() => setPage(1), [search, status, type])
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
+  const visible = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   const open = async note => {
     const { note: full } = await getReleaseNote(note.id)
@@ -710,8 +790,15 @@ export default function ReleaseNotesPage() {
     setNotes(current => current.filter(item => item.id !== note.id))
   }
 
+  const tabButton = (key, label, Icon) => <button
+    onClick={() => setTab(key)}
+    className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${tab === key ? 'border-primary text-primary' : 'border-transparent text-neutral-500 hover:text-secondary'}`}
+  >
+    <Icon className="h-4 w-4" />{label}
+  </button>
+
   return <div className="min-h-full bg-neutral-50 p-4 lg:p-6">
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold text-secondary"><FileOutput className="h-6 w-6 text-primary" />Release Notes</h1>
         <p className="text-sm text-neutral-500">
@@ -724,54 +811,116 @@ export default function ReleaseNotesPage() {
                 : 'Your part requests and where they stand'} · SRS-INV-P01-F06
         </p>
       </div>
-      {!canView && <button onClick={() => setRequesting(null)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white">
+      {!canView && tab === 'notes' && <button onClick={() => setRequesting(null)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-primary/90">
         <Plus className="h-4 w-4" />Request parts
       </button>}
     </div>
 
-    <div className="mb-4 flex flex-wrap gap-3 rounded-lg border border-neutral-200 bg-white p-3">
-      <label className="relative min-w-64 flex-1">
-        <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
-        <input className={`${inputClass} pl-9`} placeholder="Search PRN, trainset, work order, engineer…" value={search} onChange={e => setSearch(e.target.value)} />
-      </label>
-      <select className={`${inputClass} w-52`} value={status} onChange={e => setStatus(e.target.value)}>
-        <option value="all">All statuses</option>
-        <option value="pending">Pending store</option>
-        <option value="ready_for_approval">Ready for approval</option>
-        <option value="released">Released</option>
-        <option value="rejected">Rejected</option>
-        <option value="closed">Closed</option>
-      </select>
-    </div>
+    {canManageItems && <div className="mb-5 flex gap-1 border-b border-neutral-200">
+      {tabButton('notes', 'Release notes', FileOutput)}
+      {tabButton('items', 'Items list', Boxes)}
+    </div>}
 
-    <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
-      <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-sm">
-        <thead className="bg-secondary text-white"><tr>
-          {['PRN Number', 'Date', 'Requested by', 'Trainset / Asset', 'Work Order', 'Items', 'Status', 'Actions'].map(header =>
-            <th key={header} className="px-4 py-3 text-left text-xs font-bold uppercase">{header}</th>)}
-        </tr></thead>
-        <tbody>
-          {loading ? <tr><td colSpan="8" className="py-16 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" /></td></tr>
-            : shown.length === 0 ? <tr><td colSpan="8" className="py-16 text-center text-neutral-400">No release notes yet</td></tr>
-              : shown.map(note => <tr key={note.id} className="border-t border-neutral-100 hover:bg-neutral-50">
-                <td className="px-4 py-3 font-bold text-primary">{note.prn_number}</td>
-                <td className="px-4 py-3">{day(note.date)}</td>
-                <td className="px-4 py-3">{note.requested_by_name || '—'}</td>
-                <td className="px-4 py-3">{note.trainset_asset_name || '—'}</td>
-                <td className="px-4 py-3">{note.work_order || '—'}</td>
-                <td className="px-4 py-3">{note.items?.length ?? 0}</td>
-                <td className="px-4 py-3"><span className={`rounded-full border px-2 py-1 text-xs font-semibold ${statusStyle[note.status]}`}>{statusLabel[note.status]}</span></td>
-                <td className="px-4 py-3"><div className="flex gap-2">
-                  <button onClick={() => open(note)} className="rounded-md border border-neutral-200 px-3 py-1.5 font-semibold hover:bg-neutral-100">
-                    {canFulfil ? 'Review' : canPrepare ? 'Prepare' : 'Open'}
-                  </button>
-                  <button onClick={() => download(note)} title="Download Word" className="rounded-md border border-blue-200 p-2 text-blue-700 hover:bg-blue-50"><Download className="h-4 w-4" /></button>
-                  {(canFulfil || note.created_by === user?.id) && <button onClick={() => remove(note)} title="Delete" className="rounded-md border border-red-200 p-2 text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>}
-                </div></td>
-              </tr>)}
-        </tbody>
-      </table></div>
-    </div>
+    {tab === 'items' && canManageItems ? <ItemsCatalog /> : <>
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {STATUS_CARDS.map(({ key, label, Icon, tone }) => <button
+          key={key}
+          onClick={() => setStatus(key)}
+          className={`flex items-center gap-3 rounded-lg border bg-white p-3 text-left transition ${status === key ? 'border-primary shadow-sm ring-2 ring-primary/10' : 'border-neutral-200 hover:border-neutral-300'}`}
+        >
+          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tone}`}><Icon className="h-5 w-5" /></span>
+          <span className="min-w-0">
+            <strong className="block text-xl leading-tight text-secondary">{counts[key] || 0}</strong>
+            <span className="block truncate text-xs text-neutral-500">{label}</span>
+          </span>
+        </button>)}
+      </div>
+
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <label className="relative min-w-64 flex-1">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
+          <input className={`${inputClass} pl-9`} placeholder="Search PRN, trainset, work order, engineer, item or code…" value={search} onChange={e => setSearch(e.target.value)} />
+        </label>
+        <div className="flex rounded-md border border-neutral-200 bg-white p-0.5 text-xs font-semibold">
+          {[['', 'All types'], ['pm', 'PM'], ['cm', 'CM']].map(([key, label]) => <button
+            key={label}
+            onClick={() => setType(key)}
+            className={`rounded px-3 py-1.5 ${type === key ? 'bg-secondary text-white' : 'text-neutral-500 hover:text-secondary'}`}
+          >{label}</button>)}
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-sm">
+        <div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-sm">
+          <thead className="border-b border-neutral-200 bg-neutral-50 text-[11px] uppercase tracking-wider text-neutral-500"><tr>
+            {['Release note', 'Requested by', 'Job', 'Items', 'Status', 'Last update', ''].map(header =>
+              <th key={header} className="px-4 py-3 text-left font-semibold">{header}</th>)}
+          </tr></thead>
+          <tbody className="divide-y divide-neutral-100">
+            {loading ? <tr><td colSpan="7" className="py-16 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" /></td></tr>
+              : visible.length === 0 ? <tr><td colSpan="7" className="py-16 text-center text-neutral-400">
+                <Inbox className="mx-auto mb-2 h-8 w-8 text-neutral-300" />
+                {notes.length ? 'No release notes match these filters' : 'No release notes yet'}
+              </td></tr>
+                : visible.map(note => {
+                  const items = note.items || []
+                  return <tr key={note.id} onClick={() => open(note)} className="cursor-pointer transition hover:bg-primary/[0.03]">
+                    <td className="px-4 py-3">
+                      <strong className="block whitespace-nowrap font-mono text-sm text-primary">{note.prn_number}</strong>
+                      <span className="text-xs text-neutral-500">{day(note.date)}</span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary/10 text-xs font-bold text-secondary">{initials(note.requested_by_name)}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold text-secondary">{note.requested_by_name || '—'}</span>
+                          <span className="block max-w-[180px] truncate text-xs text-neutral-500">{note.requested_by_title || ''}</span>
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="block font-medium text-secondary">{note.trainset_asset_name || <span className="text-neutral-300">No trainset</span>}</span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-neutral-500">
+                        {note.work_order && <span>{/^w\.?o\b/i.test(note.work_order) ? '' : 'WO '}{note.work_order}</span>}
+                        {note.type && <span className="rounded bg-sky-50 px-1.5 py-0.5 font-bold uppercase text-sky-700">{note.type}</span>}
+                        {note.plan_status && <span className={`rounded px-1.5 py-0.5 font-semibold ${note.plan_status === 'over_plan' ? 'bg-orange-50 text-orange-700' : 'bg-neutral-100 text-neutral-600'}`}>
+                          {note.plan_status === 'over_plan' ? 'Over plan' : 'Plan'}
+                        </span>}
+                      </span>
+                    </td>
+                    <td className="max-w-[260px] px-4 py-3">
+                      <span className="font-semibold text-secondary">{items.length} item{items.length === 1 ? '' : 's'}</span>
+                      <span className="block truncate text-xs text-neutral-500" title={items.map(item => item.item_name).join(', ')}>
+                        {items.slice(0, 2).map(item => item.item_name).join(', ')}{items.length > 2 ? ` +${items.length - 2}` : ''}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${statusStyle[note.status]}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${statusDot[note.status]}`} />{statusLabel[note.status]}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-neutral-500" title={stamp(note.updated_at) || ''}>{ago(note.updated_at)}</td>
+                    <td className="px-4 py-3" onClick={event => event.stopPropagation()}><div className="flex justify-end gap-1.5">
+                      <button onClick={() => open(note)} className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">
+                        {canFulfil ? 'Review' : canPrepare ? 'Prepare' : 'Open'}
+                      </button>
+                      <button onClick={() => download(note)} title="Download Word" className="rounded-md border border-neutral-200 p-1.5 text-blue-700 hover:bg-blue-50"><Download className="h-4 w-4" /></button>
+                      {(canFulfil || note.created_by === user?.id) && <button onClick={() => remove(note)} title="Delete" className="rounded-md border border-neutral-200 p-1.5 text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>}
+                    </div></td>
+                  </tr>
+                })}
+          </tbody>
+        </table></div>
+        {shown.length > 0 && <div className="flex items-center justify-between border-t border-neutral-100 bg-neutral-50/60 px-4 py-2 text-xs text-neutral-500">
+          <span>Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, shown.length)} of {shown.length}</span>
+          {pages > 1 && <div className="flex items-center gap-1">
+            <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="rounded border border-neutral-200 bg-white p-1 disabled:opacity-40" aria-label="Previous page"><ChevronLeft className="h-4 w-4" /></button>
+            <span className="px-2">Page {page} of {pages}</span>
+            <button disabled={page === pages} onClick={() => setPage(p => p + 1)} className="rounded border border-neutral-200 bg-white p-1 disabled:opacity-40" aria-label="Next page"><ChevronRight className="h-4 w-4" /></button>
+          </div>}
+        </div>}
+      </div>
+    </>}
 
     {requesting !== undefined && <RequestModal
       note={requesting}

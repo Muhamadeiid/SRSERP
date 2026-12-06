@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Employee;
+use App\Models\InventoryItem;
 use App\Models\ReleaseNote;
 use App\Models\ReleaseNoteActivity;
 use App\Models\ReleaseNoteItem;
@@ -98,6 +99,7 @@ class ReleaseNoteController extends Controller
             'can_fulfil'  => $this->canFulfil($user),
             'can_prepare' => $this->canPrepare($user),
             'can_view'    => $this->canViewAll($user),
+            'can_manage_items' => InventoryItemController::canManage($user),
             'data'        => $query->limit((int) $request->input('per_page', 200))->get(),
         ]);
     }
@@ -156,6 +158,7 @@ class ReleaseNoteController extends Controller
                     'item_name'       => $row['item_name'],
                     'unit'            => $row['unit'] ?? null,
                     'qty_requested'   => $row['qty_requested'] ?? null,
+                    'code'            => $this->catalogueCode($row),
                 ]);
             }
 
@@ -323,6 +326,7 @@ class ReleaseNoteController extends Controller
             'items.*.item_name'     => 'required|string|max:500',
             'items.*.unit'          => 'nullable|string|max:50',
             'items.*.qty_requested' => 'nullable|numeric|min:0',
+            'items.*.inventory_item_id' => 'nullable|integer|exists:inventory_items,id',
             'trainset_asset_name'   => 'nullable|string|max:255',
             'work_order'            => 'nullable|string|max:255',
             'type'                  => 'nullable|in:pm,cm',
@@ -462,9 +466,20 @@ class ReleaseNoteController extends Controller
                 'qty_requested'   => $row['qty_requested'] ?? null,
             ];
 
+            if (!$storeSide) {
+                // The code comes from the items list when the requester picked
+                // from it; a name typed by hand has no code, unless it is the
+                // same line the store already coded.
+                $code = $this->catalogueCode($row);
+                if ($code === null && $previous && $previous->item_name === $row['item_name']) {
+                    $code = $previous->code;
+                }
+                $attributes['code'] = $code;
+            }
+
             if (!$storeSide && $previous) {
                 $attributes += $previous->only([
-                    'code', 'qty_released', 'qty_returned', 'actual_qty',
+                    'qty_released', 'qty_returned', 'actual_qty',
                     'check_type', 'receiver_employee_id', 'receiver_name', 'receiver_title',
                 ]);
             }
@@ -484,6 +499,16 @@ class ReleaseNoteController extends Controller
 
             ReleaseNoteItem::create($attributes);
         }
+    }
+
+    /** Item code of the catalogue entry the requester picked, if any. */
+    private function catalogueCode(array $row): ?string
+    {
+        if (empty($row['inventory_item_id'])) {
+            return null;
+        }
+
+        return InventoryItem::whereKey($row['inventory_item_id'])->value('item_code');
     }
 
     // ── Activity log ─────────────────────────────────────────────────────────

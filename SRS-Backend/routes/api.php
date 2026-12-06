@@ -35,6 +35,7 @@ use App\Http\Controllers\CalendarEventController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\IncidentReportController;
 use App\Http\Controllers\ReleaseNoteController;
+use App\Http\Controllers\InventoryItemController;
 use Illuminate\Support\Facades\Route;
 
 // ── Public ────────────────────────────────────────────────────────────────────
@@ -53,6 +54,17 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
 
     // Release Notes (SRS-INV-P01-F06): anyone may raise one; the creator and
     // reviewers (admin / depot manager) may edit or delete it afterwards.
+    // Items catalogue behind the Release Note item picker. Everyone can search;
+    // only the Material Controller (and admin) see and manage the full list.
+    Route::get('/inventory-items/search', [InventoryItemController::class, 'search']);
+    Route::get('/inventory-items/template', [InventoryItemController::class, 'template']);
+    Route::get('/inventory-items/export', [InventoryItemController::class, 'export']);
+    Route::post('/inventory-items/import', [InventoryItemController::class, 'import']);
+    Route::get('/inventory-items', [InventoryItemController::class, 'index']);
+    Route::post('/inventory-items', [InventoryItemController::class, 'store']);
+    Route::put('/inventory-items/{inventoryItem}', [InventoryItemController::class, 'update']);
+    Route::delete('/inventory-items/{inventoryItem}', [InventoryItemController::class, 'destroy']);
+
     Route::get('/release-notes/inventory-specialist', [ReleaseNoteController::class, 'inventorySpecialist']);
     Route::get('/release-notes', [ReleaseNoteController::class, 'index']);
     Route::post('/release-notes', [ReleaseNoteController::class, 'store']);
