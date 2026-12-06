@@ -7,7 +7,7 @@ import { cleanPrfNumber } from '../services/prfService'
 // identical to the controlled document.
 const TEMPLATE_URL = '/templates/PRF_Template.docx'
 
-const NS = {
+export const NS = {
   w:   'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
   w14: 'http://schemas.microsoft.com/office/word/2010/wordml',
   r:   'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
@@ -55,8 +55,8 @@ const fmtDate = (d) => {
 
 // ── XML helpers ─────────────────────────────────────────────────────────────
 const wEl  = (doc, name) => doc.createElementNS(NS.w, `w:${name}`)
-const kids = (el, name) => Array.from(el.childNodes).filter(n => n.namespaceURI === NS.w && n.localName === name)
-const kid  = (el, name) => kids(el, name)[0] || null
+export const kids = (el, name) => Array.from(el.childNodes).filter(n => n.namespaceURI === NS.w && n.localName === name)
+export const kid  = (el, name) => kids(el, name)[0] || null
 const setW = (el, attr, val) => el.setAttributeNS(NS.w, `w:${attr}`, String(val))
 
 function ensure(doc, parent, name, before = []) {
@@ -70,7 +70,7 @@ function ensure(doc, parent, name, before = []) {
 
 // Run properties for new text: copy the paragraph-mark formatting so filled text
 // uses exactly the font/size the form defines for that cell.
-function runPropsFrom(p, overrides = {}) {
+export function runPropsFrom(p, overrides = {}) {
   const pPr = kid(p, 'pPr')
   const markRPr = pPr && kid(pPr, 'rPr')
   const rPr = markRPr ? markRPr.cloneNode(true) : wEl(p.ownerDocument, 'rPr')
@@ -87,7 +87,7 @@ function runPropsFrom(p, overrides = {}) {
   return rPr
 }
 
-function textRun(doc, rPr, text) {
+export function textRun(doc, rPr, text) {
   const r = wEl(doc, 'r')
   r.appendChild(rPr.cloneNode(true))
   const t = wEl(doc, 't')
@@ -97,11 +97,11 @@ function textRun(doc, rPr, text) {
   return r
 }
 
-function clearRuns(p) {
+export function clearRuns(p) {
   Array.from(p.childNodes).forEach(n => { if (n.localName !== 'pPr') n.remove() })
 }
 
-function setSpacing(p, { before, after, line } = {}) {
+export function setSpacing(p, { before, after, line } = {}) {
   const doc = p.ownerDocument
   const pPr = ensure(doc, p, 'pPr')
   const sp = ensure(doc, pPr, 'spacing', ['ind', 'jc', 'rPr'])
@@ -110,7 +110,7 @@ function setSpacing(p, { before, after, line } = {}) {
   if (line !== undefined) { setW(sp, 'line', line); setW(sp, 'lineRule', 'auto') }
 }
 
-function setAlign(p, val) {
+export function setAlign(p, val) {
   const doc = p.ownerDocument
   const pPr = ensure(doc, p, 'pPr')
   const jc = ensure(doc, pPr, 'jc', ['rPr'])
@@ -120,7 +120,7 @@ function setAlign(p, val) {
 // Write (possibly multi-line) text into a cell, reusing the cell's own paragraph
 // formatting. Long unbroken strings wrap inside the cell because every filled
 // table uses a fixed layout.
-function setCellText(tc, text, opts = {}) {
+export function setCellText(tc, text, opts = {}) {
   const doc = tc.ownerDocument
   const paras = kids(tc, 'p')
   const proto = paras[0]
@@ -162,7 +162,7 @@ function keepTogether(tbl) {
   })
 }
 
-function markRow(tr, { header = false, cantSplit = false } = {}) {
+export function markRow(tr, { header = false, cantSplit = false } = {}) {
   const doc = tr.ownerDocument
   const trPr = ensure(doc, tr, 'trPr', ['tc'])
   if (cantSplit && !kid(trPr, 'cantSplit')) trPr.insertBefore(wEl(doc, 'cantSplit'), trPr.firstChild)
@@ -197,7 +197,7 @@ function naturalSize(uri) {
 // Crop a signature to its visible ink (ignoring transparent / near-white margins)
 // and centre it in a canvas with the fixed signature box's aspect ratio. Without
 // this, signatures saved with different padding print at visibly different sizes.
-function normalizeSignature(dataUri) {
+export function normalizeSignature(dataUri) {
   const img = decodeDataUri(dataUri)
   if (!img) return Promise.resolve(null)
   return new Promise((resolve) => {
@@ -244,7 +244,7 @@ function normalizeSignature(dataUri) {
   })
 }
 
-class ImageStore {
+export class ImageStore {
   constructor(zip, relsDoc) {
     this.zip = zip
     this.relsDoc = relsDoc
