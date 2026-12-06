@@ -29,6 +29,10 @@ export const createReleaseNote = payload =>
 export const updateReleaseNote = (id, payload) =>
   api.put(`/release-notes/${id}`, payload).then(r => r.data?.data)
 
+/** One step of the cycle: approve | reject | release | close | reopen. */
+export const actOnReleaseNote = (id, action, remark = null) =>
+  api.post(`/release-notes/${id}/action`, { action, remark }).then(r => r.data?.data)
+
 export const deleteReleaseNote = id =>
   api.delete(`/release-notes/${id}`).then(r => r.data)
 

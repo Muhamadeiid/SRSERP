@@ -70,6 +70,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
     Route::post('/release-notes', [ReleaseNoteController::class, 'store']);
     Route::get('/release-notes/{releaseNote}', [ReleaseNoteController::class, 'show']);
     Route::put('/release-notes/{releaseNote}', [ReleaseNoteController::class, 'update']);
+    Route::post('/release-notes/{releaseNote}/action', [ReleaseNoteController::class, 'act']);
     Route::delete('/release-notes/{releaseNote}', [ReleaseNoteController::class, 'destroy']);
 
     Route::get('/calendar/events', [CalendarEventController::class, 'index']);

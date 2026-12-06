@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Employee;
 use App\Models\InventoryItem;
+use App\Models\Notification;
+use App\Models\User;
 use App\Models\ReleaseNote;
 use App\Models\ReleaseNoteActivity;
 use App\Models\ReleaseNoteItem;
@@ -13,25 +15,30 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 /**
- * Release Note (SRS-INV-P01-F06) — three-stage workflow.
+ * Release Note (SRS-INV-P01-F06).
  *
- *   1. REQUEST  Any engineer raises the note. They type only the item name,
- *               quantity and unit; their own name and title come from their
- *               account.
- *   2. PREPARE  Store staff pick codes, verify quantities, fix an item name
- *               the engineer got slightly wrong. Every edit is written to
- *               release_note_activities so the requester and everyone else
- *               viewing the note can see who touched what. When the parts
- *               are ready they flip the status to ready_for_approval.
- *   3. APPROVE  The Material Controller (or admin / depot manager) reviews
- *               the prepared note and either releases or rejects it. Their
- *               name and e-signature are stamped into the Inventory
- *               Responsibility row at release time.
+ *   1. REQUEST  The engineer raises the note: items (picked from the items
+ *               list or typed), quantity, unit and the receiver of each item.
+ *               Their name and e-signature go on the note straight away.
+ *               Status: pending. They can edit it until it is approved.
+ *   2. APPROVE  The Material Controller (or admin / depot manager) approves
+ *               — their name and e-signature go in the Inventory
+ *               Responsibility row — or rejects it. Status: approved.
+ *   3. ISSUE    The store issues the parts and marks the note released.
+ *               When the Material Controller is away the store may issue
+ *               before the approval so work does not stop; the approval is
+ *               then given afterwards on the released note.
+ *
+ * Every edit and step is written to release_note_activities so everyone
+ * viewing the note sees who did what and when. The Word file can be
+ * downloaded at any stage and shows the signatures given so far.
  */
 class ReleaseNoteController extends Controller
 {
     private const RELATIONS = [
         'creator:id,name,role',
+        'approver:id,name',
+        'releaser:id,name',
         'requestedBy:id,name,position,e_signature',
         'inventorySpecialist:id,name,position,e_signature',
         'items',
@@ -40,12 +47,12 @@ class ReleaseNoteController extends Controller
     ];
 
     /**
-     * Approves, signs, edits any note. Admin, depot manager, and the
-     * Material Controller employee's linked user account.
+     * Approves, signs, edits any note. Admin, depot manager, the Material
+     * Controller role, and the Material Controller employee's user account.
      */
     private function canFulfil($user): bool
     {
-        if (in_array(strtolower((string) $user->role), ['admin', 'depot_manager'], true)) {
+        if (in_array(strtolower((string) $user->role), ['admin', 'depot_manager', 'material_controller'], true)) {
             return true;
         }
 
@@ -159,11 +166,13 @@ class ReleaseNoteController extends Controller
                     'unit'            => $row['unit'] ?? null,
                     'qty_requested'   => $row['qty_requested'] ?? null,
                     'code'            => $this->catalogueCode($row),
-                ]);
+                ] + $this->receiverAttributes($row));
             }
 
             $this->log($note, $user, 'created');
             $note->load(self::RELATIONS);
+
+            DB::afterCommit(fn () => $this->notifyApprovers($note, $user));
 
             return response()->json([
                 'success'     => true,
@@ -193,25 +202,16 @@ class ReleaseNoteController extends Controller
         $owns     = $releaseNote->created_by === $user->id;
 
         $canEdit = $fulfils
-            || ($prepares && in_array($releaseNote->status, ['pending', 'ready_for_approval', 'rejected'], true))
-            || ($owns && in_array($releaseNote->status, self::REQUESTER_EDITABLE, true));
+            || ($prepares && in_array($releaseNote->status, ['pending', 'approved'], true))
+            || ($owns && $this->requesterCanEdit($releaseNote));
 
         if (!$canEdit) {
             return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
         }
 
-        // Only fulfillers may push the note to released/rejected/closed.
-        // Store staff can move it to ready_for_approval and pull it back.
-        $requestedStatus = $request->input('status');
-        if ($requestedStatus && $requestedStatus !== $releaseNote->status) {
-            $allowed = $fulfils
-                ? ['pending', 'ready_for_approval', 'released', 'rejected', 'closed']
-                : ($prepares
-                    ? ['pending', 'ready_for_approval']
-                    : ['pending']);
-            if (!in_array($requestedStatus, $allowed, true)) {
-                return response()->json(['success' => false, 'message' => 'You cannot set that status.'], 403);
-            }
+        // Statuses move only through the approve / reject / issue actions.
+        if ($request->filled('status') && $request->input('status') !== $releaseNote->status) {
+            return response()->json(['success' => false, 'message' => 'Use the approve, reject or issue buttons to change the status.'], 403);
         }
 
         $v = Validator::make($request->all(), $this->rulesFor($fulfils, $prepares));
@@ -222,8 +222,7 @@ class ReleaseNoteController extends Controller
         $data = $v->validated();
 
         return DB::transaction(function () use ($releaseNote, $data, $fulfils, $prepares, $user) {
-            $before         = $this->snapshot($releaseNote);
-            $previousStatus = $releaseNote->status;
+            $before = $this->snapshot($releaseNote);
 
             if ($fulfils) {
                 $releaseNote->update($this->fulfilAttributes($data));
@@ -240,15 +239,7 @@ class ReleaseNoteController extends Controller
             $releaseNote->refresh();
             $after = $this->snapshot($releaseNote);
 
-            // The requester changed the parts after the store prepared them:
-            // it goes back to the store to be prepared again.
-            if (!$fulfils && !$prepares && $releaseNote->status === 'ready_for_approval'
-                && $before['items'] != $after['items']) {
-                $releaseNote->update(['status' => 'pending']);
-            }
-
             $this->logDiff($releaseNote, $user, $before, $after);
-            $this->logStatusTransition($releaseNote, $user, $previousStatus, $releaseNote->status);
 
             $releaseNote->load(self::RELATIONS);
 
@@ -257,6 +248,90 @@ class ReleaseNoteController extends Controller
                 'can_fulfil'  => $fulfils,
                 'can_prepare' => $prepares,
                 'data'        => $releaseNote,
+            ]);
+        });
+    }
+
+    /**
+     * POST /release-notes/{id}/action — one step of the cycle:
+     *   approve  Material Controller signs (pending, or already issued)
+     *   reject   Material Controller turns it down before it is issued
+     *   release  the store issues the parts (pending or approved)
+     *   close    archive an issued note
+     *   reopen   rejected → pending, closed → released
+     */
+    public function act(Request $request, ReleaseNote $releaseNote): JsonResponse
+    {
+        $data = $request->validate([
+            'action' => 'required|in:approve,reject,release,close,reopen',
+            'remark' => 'nullable|string|max:500',
+        ]);
+        $user = auth()->user();
+        $fulfils = $this->canFulfil($user);
+        $prepares = $this->canPrepare($user);
+
+        return DB::transaction(function () use ($data, $releaseNote, $user, $fulfils, $prepares) {
+            $note = ReleaseNote::whereKey($releaseNote->id)->lockForUpdate()->firstOrFail();
+            $action = $data['action'];
+            $remark = trim((string) ($data['remark'] ?? '')) ?: null;
+            $from = $note->status;
+
+            $allowed = match ($action) {
+                'approve' => $fulfils && $note->approved_at === null && in_array($from, ['pending', 'released', 'closed'], true),
+                'reject'  => $fulfils && in_array($from, ['pending', 'approved'], true),
+                'release' => $prepares && in_array($from, ['pending', 'approved'], true),
+                'close'   => $fulfils && $from === 'released',
+                'reopen'  => $fulfils && in_array($from, ['rejected', 'closed'], true),
+            };
+            if (!$allowed) {
+                return response()->json(['success' => false, 'message' => 'This step is not available for this note.'], 403);
+            }
+            if ($action === 'reject' && !$remark && !$note->store_remark) {
+                return response()->json(['success' => false, 'message' => 'Write the reason before rejecting.'], 422);
+            }
+
+            $changes = $remark ? ['store_remark' => $remark] : [];
+            switch ($action) {
+                case 'approve':
+                    $specialist = $this->approvingEmployee($user);
+                    $changes += [
+                        'approved_at'                      => now(),
+                        'approved_by'                      => $user->id,
+                        'inventory_specialist_employee_id' => $specialist?->id,
+                        'inventory_specialist_name'        => $specialist?->name ?? $user->name,
+                        'inventory_specialist_title'       => $specialist?->position,
+                        'inventory_specialist_date'        => now()->toDateString(),
+                        'status'                           => $from === 'pending' ? 'approved' : $from,
+                    ];
+                    break;
+                case 'reject':
+                    $changes += ['status' => 'rejected', 'decided_at' => now()] + $this->clearedApproval();
+                    break;
+                case 'release':
+                    $changes += ['status' => 'released', 'released_at' => now(), 'released_by' => $user->id];
+                    break;
+                case 'close':
+                    $changes += ['status' => 'closed'];
+                    break;
+                case 'reopen':
+                    $changes += ['status' => $from === 'closed' ? 'released' : 'pending'];
+                    break;
+            }
+            $note->update($changes);
+
+            $kind = ['approve' => 'approved', 'reject' => 'rejected', 'release' => 'released',
+                     'close' => 'closed', 'reopen' => 'reopened'][$action];
+            $this->log($note, $user, $kind, array_filter(['from' => $from, 'to' => $note->status, 'remark' => $remark]));
+
+            DB::afterCommit(fn () => $this->notifyRequester($note, $user, $kind));
+
+            $note->load(self::RELATIONS);
+
+            return response()->json([
+                'success'     => true,
+                'can_fulfil'  => $fulfils,
+                'can_prepare' => $prepares,
+                'data'        => $note,
             ]);
         });
     }
@@ -315,8 +390,11 @@ class ReleaseNoteController extends Controller
         return $this->requesterRules();
     }
 
-    /** Statuses in which the requester can still edit their own note: until it is approved. */
-    private const REQUESTER_EDITABLE = ['pending', 'ready_for_approval'];
+    /** The requester edits their own note until it is approved or issued. */
+    private function requesterCanEdit(ReleaseNote $note): bool
+    {
+        return $note->status === 'pending' && $note->approved_at === null;
+    }
 
     /** The requester's items plus the job details, which are all optional. */
     private function requesterRules(): array
@@ -327,6 +405,9 @@ class ReleaseNoteController extends Controller
             'items.*.unit'          => 'nullable|string|max:50',
             'items.*.qty_requested' => 'nullable|numeric|min:0',
             'items.*.inventory_item_id' => 'nullable|integer|exists:inventory_items,id',
+            'items.*.receiver_employee_id' => 'nullable|exists:employees,id',
+            'items.*.receiver_name' => 'nullable|string|max:255',
+            'items.*.receiver_title' => 'nullable|string|max:255',
             'trainset_asset_name'   => 'nullable|string|max:255',
             'work_order'            => 'nullable|string|max:255',
             'type'                  => 'nullable|in:pm,cm',
@@ -360,7 +441,6 @@ class ReleaseNoteController extends Controller
             'trainset_asset_name'       => 'nullable|string|max:255',
             'work_order'                => 'nullable|string|max:255',
             'inventory_specialist_date' => 'nullable|date',
-            'status'                    => 'nullable|in:pending,ready_for_approval,released,rejected,closed',
             'store_remark'              => 'nullable|string|max:500',
         ];
     }
@@ -375,7 +455,6 @@ class ReleaseNoteController extends Controller
             'type'                => 'nullable|in:pm,cm',
             'plan_status'         => 'nullable|in:plan,over_plan',
             'over_plan_reason'    => 'nullable|string|max:500',
-            'status'              => 'nullable|in:pending,ready_for_approval',
             'store_remark'        => 'nullable|string|max:500',
         ];
     }
@@ -404,23 +483,10 @@ class ReleaseNoteController extends Controller
     {
         $attributes = [];
         foreach (['date', 'type', 'plan_status', 'over_plan_reason', 'trainset_asset_name',
-                  'work_order', 'inventory_specialist_date', 'status', 'store_remark'] as $key) {
+                  'work_order', 'inventory_specialist_date', 'store_remark'] as $key) {
             if (array_key_exists($key, $data)) {
                 $attributes[$key] = $data[$key];
             }
-        }
-
-        // Stamp release moment + Material Controller identity on approval.
-        if (($data['status'] ?? null) === 'released') {
-            $attributes['decided_at']                       = now();
-            $specialist                                     = self::resolveInventorySpecialist();
-            $attributes['inventory_specialist_employee_id'] = $specialist?->id;
-            $attributes['inventory_specialist_name']        = $specialist?->name;
-            $attributes['inventory_specialist_title']       = $specialist?->position;
-            $attributes['inventory_specialist_date']        = $data['inventory_specialist_date']
-                ?? now()->toDateString();
-        } elseif (($data['status'] ?? null) === 'rejected') {
-            $attributes['decided_at'] = now();
         }
 
         return $attributes;
@@ -430,7 +496,7 @@ class ReleaseNoteController extends Controller
     {
         $attributes = [];
         foreach (['date', 'trainset_asset_name', 'work_order', 'type',
-                  'plan_status', 'over_plan_reason', 'status', 'store_remark'] as $key) {
+                  'plan_status', 'over_plan_reason', 'store_remark'] as $key) {
             if (array_key_exists($key, $data)) {
                 $attributes[$key] = $data[$key];
             }
@@ -477,10 +543,13 @@ class ReleaseNoteController extends Controller
                 $attributes['code'] = $code;
             }
 
+            if (!$storeSide) {
+                $attributes += $this->receiverAttributes($row, $previous);
+            }
+
             if (!$storeSide && $previous) {
                 $attributes += $previous->only([
-                    'qty_released', 'qty_returned', 'actual_qty',
-                    'check_type', 'receiver_employee_id', 'receiver_name', 'receiver_title',
+                    'qty_released', 'qty_returned', 'actual_qty', 'check_type',
                 ]);
             }
 
@@ -498,6 +567,107 @@ class ReleaseNoteController extends Controller
             }
 
             ReleaseNoteItem::create($attributes);
+        }
+    }
+
+    /**
+     * Receiver of a line as the requester chose it: an employee from the
+     * list (name and title snapshotted) or a name typed by hand. Lines that
+     * do not mention the receiver keep the one they had.
+     */
+    private function receiverAttributes(array $row, $previous = null): array
+    {
+        if (!empty($row['receiver_employee_id'])) {
+            $employee = Employee::find($row['receiver_employee_id'], ['id', 'name', 'position']);
+
+            return [
+                'receiver_employee_id' => $employee?->id,
+                'receiver_name'        => $employee?->name,
+                'receiver_title'       => $employee?->position,
+            ];
+        }
+        if (array_key_exists('receiver_name', $row) || array_key_exists('receiver_employee_id', $row)) {
+            return [
+                'receiver_employee_id' => null,
+                'receiver_name'        => $row['receiver_name'] ?? null,
+                'receiver_title'       => $row['receiver_title'] ?? null,
+            ];
+        }
+
+        return $previous ? $previous->only(['receiver_employee_id', 'receiver_name', 'receiver_title']) : [];
+    }
+
+    private function clearedApproval(): array
+    {
+        return [
+            'approved_at' => null, 'approved_by' => null,
+            'inventory_specialist_employee_id' => null, 'inventory_specialist_name' => null,
+            'inventory_specialist_title' => null, 'inventory_specialist_date' => null,
+        ];
+    }
+
+    /**
+     * Whose name and e-signature go in the Inventory Responsibility row:
+     * the approver's own employee record when they are a Material
+     * Controller, otherwise the designated Material Controller.
+     */
+    private function approvingEmployee($user): ?Employee
+    {
+        $own = Employee::where('user_id', $user->id)->first(['id', 'name', 'position', 'e_signature', 'user_id']);
+        if ($own && (strtolower((string) $user->role) === 'material_controller'
+            || str_contains(strtolower((string) $own->position), 'material controller'))) {
+            return $own;
+        }
+
+        return self::resolveInventorySpecialist();
+    }
+
+    // ── Notifications (never allowed to break the request itself) ───────────
+
+    private function notifyApprovers(ReleaseNote $note, $actor): void
+    {
+        try {
+            $ids = User::where('role', 'material_controller')->where('is_active', true)->pluck('id');
+            $specialist = self::resolveInventorySpecialist();
+            if ($specialist?->user_id) {
+                $ids->push($specialist->user_id);
+            }
+            foreach ($ids->unique()->reject(fn ($id) => (int) $id === (int) $actor->id) as $id) {
+                Notification::notifyUser(
+                    (int) $id,
+                    'release_note_pending',
+                    "Release Note to approve — {$note->prn_number}",
+                    "{$actor->name} raised a release note with " . $note->items()->count() . ' item(s).',
+                    ['release_note_id' => $note->id, 'path' => '/release-notes'],
+                    true
+                );
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function notifyRequester(ReleaseNote $note, $actor, string $kind): void
+    {
+        if (!in_array($kind, ['approved', 'rejected', 'released'], true) || (int) $note->created_by === (int) $actor->id) {
+            return;
+        }
+        try {
+            $text = [
+                'approved' => 'approved your release note',
+                'rejected' => 'rejected your release note' . ($note->store_remark ? ": {$note->store_remark}" : ''),
+                'released' => 'issued the parts on your release note',
+            ][$kind];
+            Notification::notifyUser(
+                (int) $note->created_by,
+                "release_note_{$kind}",
+                'Release Note ' . ucfirst($kind) . " — {$note->prn_number}",
+                "{$actor->name} {$text}.",
+                ['release_note_id' => $note->id, 'path' => '/release-notes'],
+                true
+            );
+        } catch (\Throwable $e) {
+            report($e);
         }
     }
 
@@ -601,24 +771,6 @@ class ReleaseNoteController extends Controller
                 }
             }
         }
-    }
-
-    private function logStatusTransition(ReleaseNote $note, $user, ?string $before, ?string $after): void
-    {
-        if ($before === $after) {
-            return;
-        }
-
-        $map = [
-            'ready_for_approval' => 'marked_ready',
-            'released'           => 'released',
-            'rejected'           => 'rejected',
-            'pending'            => 'reopened',
-            'closed'             => 'closed',
-        ];
-
-        $kind = $map[$after] ?? 'status_changed';
-        $this->log($note, $user, $kind, ['from' => $before, 'to' => $after]);
     }
 
     /** Coerce for equality — numeric strings compare to floats, blank ≡ null. */

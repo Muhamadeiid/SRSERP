@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Employee;
+use App\Models\Notification;
 use App\Models\ReleaseNote;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -37,47 +39,106 @@ class ReleaseNoteRequesterTest extends TestCase
         $this->assertSame('Unexpected leak', $note['over_plan_reason']);
     }
 
-    public function test_the_requester_edits_until_the_note_is_approved(): void
+    public function test_the_requester_picks_the_receiver_and_edits_until_approved(): void
     {
+        $receiver = Employee::create([
+            'name' => 'Mostafa Kamal Ibrahim', 'position' => 'Technician',
+            'department' => 'admin', 'category' => 'White Collar',
+        ]);
         $requester = $this->user('staff');
         Sanctum::actingAs($requester);
-        $id = $this->postJson('/api/release-notes', ['items' => [['item_name' => 'O-ring', 'qty_requested' => 1]]])
-            ->assertCreated()->json('data.id');
 
-        // Prepared by the store: header edits keep it ready for approval
-        ReleaseNote::whereKey($id)->update(['status' => 'ready_for_approval']);
-        $this->putJson("/api/release-notes/{$id}", [
-            'work_order' => 'WO-9', 'type' => 'pm', 'plan_status' => 'plan',
-            'items' => [['item_name' => 'O-ring', 'qty_requested' => 1]],
-        ])->assertOk()->assertJsonPath('data.status', 'ready_for_approval')->assertJsonPath('data.work_order', 'WO-9');
+        $note = $this->postJson('/api/release-notes', ['items' => [
+            ['item_name' => 'O-ring', 'qty_requested' => 1, 'receiver_employee_id' => $receiver->id],
+            ['item_name' => 'Bolt', 'qty_requested' => 2, 'receiver_name' => 'Visitor Name'],
+        ]])->assertCreated()->json('data');
+        $this->assertSame('Mostafa Kamal Ibrahim', $note['items'][0]['receiver_name']);
+        $this->assertSame('Technician', $note['items'][0]['receiver_title']);
+        $this->assertSame('Visitor Name', $note['items'][1]['receiver_name']);
 
-        // Changing the items sends it back to the store
-        $this->putJson("/api/release-notes/{$id}", [
-            'items' => [['item_name' => 'O-ring', 'qty_requested' => 3]],
-        ])->assertOk()->assertJsonPath('data.status', 'pending');
+        // Still pending: the requester edits, the receiver stays unless changed
+        $this->putJson("/api/release-notes/{$note['id']}", ['items' => [
+            ['item_name' => 'O-ring', 'qty_requested' => 4],
+        ]])->assertOk()->assertJsonPath('data.items.0.receiver_name', 'Mostafa Kamal Ibrahim');
 
-        // The requester cannot approve their own note
-        $this->putJson("/api/release-notes/{$id}", [
-            'status' => 'released', 'items' => [['item_name' => 'O-ring', 'qty_requested' => 3]],
+        // Statuses never move through an edit
+        $this->putJson("/api/release-notes/{$note['id']}", [
+            'status' => 'released', 'items' => [['item_name' => 'O-ring', 'qty_requested' => 4]],
         ])->assertForbidden();
+        $this->postJson("/api/release-notes/{$note['id']}/action", ['action' => 'release'])->assertForbidden();
+        $this->postJson("/api/release-notes/{$note['id']}/action", ['action' => 'approve'])->assertForbidden();
 
-        // Once released it is locked
-        ReleaseNote::whereKey($id)->update(['status' => 'released']);
-        $this->putJson("/api/release-notes/{$id}", [
-            'items' => [['item_name' => 'O-ring', 'qty_requested' => 5]],
-        ])->assertForbidden();
+        // Once approved it is locked for the requester
+        Sanctum::actingAs($this->user('material_controller'));
+        $this->postJson("/api/release-notes/{$note['id']}/action", ['action' => 'approve'])
+            ->assertOk()->assertJsonPath('data.status', 'approved');
+
+        Sanctum::actingAs($requester);
+        $this->putJson("/api/release-notes/{$note['id']}", ['items' => [['item_name' => 'O-ring', 'qty_requested' => 9]]])
+            ->assertForbidden();
     }
 
-    public function test_the_approver_releases_or_rejects(): void
+    public function test_engineer_then_material_controller_then_store(): void
+    {
+        $controller = $this->user('material_controller');
+        $engineer = $this->user('staff');
+        Sanctum::actingAs($engineer);
+        $id = $this->postJson('/api/release-notes', ['items' => [['item_name' => 'O-ring', 'qty_requested' => 1]]])
+            ->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
+
+        // The Material Controller is told there is a note to approve
+        $this->assertTrue(Notification::where('user_id', $controller->id)->where('type', 'release_note_pending')->exists());
+
+        // The store cannot approve, only issue
+        $store = $this->user('store_staff');
+        Sanctum::actingAs($store);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'approve'])->assertForbidden();
+
+        Sanctum::actingAs($controller);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'approve'])
+            ->assertOk()->assertJsonPath('data.status', 'approved')
+            ->assertJsonPath('data.inventory_specialist_name', $controller->name);
+
+        Sanctum::actingAs($store);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'release'])
+            ->assertOk()->assertJsonPath('data.status', 'released');
+
+        $note = ReleaseNote::find($id);
+        $this->assertNotNull($note->approved_at);
+        $this->assertSame($store->id, $note->released_by);
+        $this->assertTrue(Notification::where('user_id', $engineer->id)->where('type', 'release_note_released')->exists());
+    }
+
+    public function test_the_store_issues_first_when_the_material_controller_is_away(): void
+    {
+        Sanctum::actingAs($this->user('staff'));
+        $id = $this->postJson('/api/release-notes', ['items' => [['item_name' => 'O-ring', 'qty_requested' => 1]]])
+            ->json('data.id');
+
+        Sanctum::actingAs($this->user('store_staff'));
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'release'])
+            ->assertOk()->assertJsonPath('data.status', 'released')->assertJsonPath('data.approved_at', null);
+
+        // Approved afterwards; it stays released
+        Sanctum::actingAs($this->user('material_controller'));
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'approve'])
+            ->assertOk()->assertJsonPath('data.status', 'released');
+        $this->assertNotNull(ReleaseNote::find($id)->approved_at);
+
+        // Issued parts cannot be rejected any more
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'reject', 'remark' => 'x'])->assertForbidden();
+    }
+
+    public function test_rejecting_needs_a_reason(): void
     {
         Sanctum::actingAs($this->user('staff'));
         $id = $this->postJson('/api/release-notes', ['items' => [['item_name' => 'O-ring', 'qty_requested' => 1]]])
             ->json('data.id');
 
         Sanctum::actingAs($this->user('admin'));
-        $this->putJson("/api/release-notes/{$id}", ['status' => 'released'])
-            ->assertOk()->assertJsonPath('data.status', 'released');
-        $this->assertNotNull(ReleaseNote::find($id)->decided_at);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'reject'])->assertStatus(422);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'reject', 'remark' => 'Not in stock'])
+            ->assertOk()->assertJsonPath('data.status', 'rejected')->assertJsonPath('data.store_remark', 'Not in stock');
     }
 
     private function user(string $role): User

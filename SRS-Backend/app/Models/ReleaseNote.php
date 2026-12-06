@@ -27,6 +27,10 @@ class ReleaseNote extends Model
         'status',
         'store_remark',
         'decided_at',
+        'approved_at',
+        'approved_by',
+        'released_at',
+        'released_by',
         'created_by',
     ];
 
@@ -35,7 +39,19 @@ class ReleaseNote extends Model
         'requested_by_date'         => 'date',
         'inventory_specialist_date' => 'date',
         'decided_at'                => 'datetime',
+        'approved_at'               => 'datetime',
+        'released_at'               => 'datetime',
     ];
+
+    public function approver()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function releaser()
+    {
+        return $this->belongsTo(User::class, 'released_by');
+    }
 
     public function items()
     {

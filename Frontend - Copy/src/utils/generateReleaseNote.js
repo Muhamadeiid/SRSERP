@@ -166,15 +166,16 @@ export async function generateReleaseNote(note) {
   const requester = note?.requested_by ?? note?.requestedBy ?? null
   const specialist = note?.inventory_specialist ?? note?.inventorySpecialist ?? null
 
-  // The note can be printed at any stage. Only the engineer who raised it
-  // signs, and only once it is approved (released or later); the Material
-  // Controller's row keeps their name without a signature.
-  const approved = ['released', 'closed'].includes(note?.status)
-  const [logo, requesterSign] = await Promise.all([
+  // The note can be printed at any stage and shows the signatures given so
+  // far: the engineer signs when they raise it, the Material Controller's
+  // name and signature appear once they approve.
+  const approved = Boolean(note?.approved_at)
+  const [logo, requesterSign, specialistSign] = await Promise.all([
     bytesFromUrl('/logo.png'),
-    approved ? loadSignature(requester?.e_signature) : Promise.resolve(null),
+    loadSignature(requester?.e_signature),
+    approved ? loadSignature(specialist?.e_signature) : Promise.resolve(null),
   ])
-  const specialistSign = null
+  const twoNames = name => String(name || '').trim().split(/\s+/).slice(0, 2).join(' ')
 
   // ── Page header: logo | "Release Note" ─────────────────────────────────────
   const header = new Header({ children: [table(HEAD_COLS, [row([
@@ -247,7 +248,7 @@ export async function generateReleaseNote(note) {
       String(item.no ?? index + 1), item.code ?? '', item.item_name ?? '', item.unit ?? '',
       num(item.qty_released), num(item.qty_returned), num(item.actual_qty),
       item.check_type ?? '',
-      item.receiver_name ?? item.receiver?.name ?? '',
+      twoNames(item.receiver_name ?? item.receiver?.name),
       item.receiver_title ?? item.receiver?.position ?? '',
     ] : ['', '', '', '', '', '', '', '', '', '']
 
@@ -272,8 +273,10 @@ export async function generateReleaseNote(note) {
   const signTable = table(SIGN_COLS, [
     signatureRow('Upon Request of Eng', requester, note?.requested_by_name, note?.requested_by_title,
       note?.requested_by_date, requesterSign),
-    signatureRow('Inventory Responsibility', specialist, note?.inventory_specialist_name,
-      note?.inventory_specialist_title, note?.inventory_specialist_date, specialistSign),
+    approved
+      ? signatureRow('Inventory Responsibility', specialist, note?.inventory_specialist_name,
+        note?.inventory_specialist_title, note?.inventory_specialist_date, specialistSign)
+      : signatureRow('Inventory Responsibility', null, '', '', null, null),
   ])
 
   // ── Page footer ────────────────────────────────────────────────────────────

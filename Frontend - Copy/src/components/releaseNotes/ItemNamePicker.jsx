@@ -91,7 +91,7 @@ export default function ItemNamePicker({ value, disabled, autoFocus, className, 
         <span className="min-w-0 flex-1">
           <strong className="block truncate text-sm text-secondary">{item.description}</strong>
           <small className="text-xs text-neutral-500">
-            {item.category}{item.unit ? ` · ${item.unit}` : ''}{item.hrc_part_no ? ` · HRC ${item.hrc_part_no}` : ''}
+            {item.category}{item.unit ? ` · ${item.unit}` : ''}{item.hrc_part_no ? ` · HRC ${item.hrc_part_no}` : ''}{item.supplier_part_no ? ` · Supplier ${item.supplier_part_no}` : ''}
           </small>
         </span>
       </button>)}
