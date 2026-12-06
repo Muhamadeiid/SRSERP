@@ -3,10 +3,10 @@ import { useSelector } from 'react-redux'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   Loader2, X, Check, Printer, ArrowLeft, FileText, MessageSquare,
-  CheckCircle, XCircle, Clock, Plus, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck, PackageCheck,
+  CheckCircle, XCircle, Clock, Plus, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck, PackageCheck, CalendarClock,
 } from 'lucide-react'
 import {
-  getPrf, approvePrf, rejectPrf, updatePrfNumber, cancelPrf, deletePrf, completePrf, closePrf, reopenPrf,
+  getPrf, approvePrf, rejectPrf, reschedulePrf, updatePrfNumber, cancelPrf, deletePrf, completePrf, closePrf, reopenPrf,
   updatePrfEhsRequirements, PRF_COMPLETE_ROLES,
   PRF_STATUS_LABELS, PRF_STATUS_STYLES, MATERIAL_CATEGORIES, canActOnStage, cleanPrfNumber,
 } from '../services/prfService'
@@ -34,6 +34,7 @@ export default function PrfDetail() {
   const [busy,    setBusy]    = useState(false)
   const [comment, setComment] = useState('')
   const [showRejectModal, setShowRejectModal] = useState(false)
+  const [rescheduleDate, setRescheduleDate] = useState(null) // suggested date while the Reschedule dialog is open
   const [quotations, setQuotations] = useState([])
   const [suppliers, setSuppliers] = useState([])
   const [quoteForm, setQuoteForm] = useState(null)
@@ -128,6 +129,21 @@ export default function PrfDetail() {
       await rejectPrf(id, comment)
       setComment('')
       setShowRejectModal(false)
+      await load()
+    } catch (e) {
+      alert(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleReschedule = async () => {
+    if (!rescheduleDate) return
+    setBusy(true)
+    try {
+      await reschedulePrf(id, rescheduleDate, comment)
+      setComment('')
+      setRescheduleDate(null)
       await load()
     } catch (e) {
       alert(e.message)
@@ -362,6 +378,41 @@ export default function PrfDetail() {
         </div>
       </div>
 
+      {/* Rescheduled: the requester submits it again on a later date */}
+      {prf.status === 'rescheduled' && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <CalendarClock className="h-5 w-5 shrink-0 text-amber-600" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold text-amber-900">
+              Rescheduled by {prf.rescheduler?.name ?? '—'} · suggested date {fmtShort(prf.reschedule_date)}
+            </p>
+            <p className="text-xs text-amber-800">
+              {prf.reschedule_reason ? `Reason: ${prf.reschedule_reason}` : 'Not needed now. Submit it again on a later date.'}
+            </p>
+          </div>
+          {prf.resubmission ? (
+            <button onClick={() => navigate(`/purchase-request/${prf.resubmission.id}`)}
+              className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100">
+              Submitted again as {cleanPrfNumber(prf.resubmission.prf_number)}
+            </button>
+          ) : String(prf.requested_by) === String(user?.id) && (
+            <button onClick={() => navigate(`/purchase-request/new?reschedule=${prf.id}`)}
+              className="flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700">
+              <CalendarClock className="h-3.5 w-3.5" /> Submit Again
+            </button>
+          )}
+        </div>
+      )}
+      {prf.rescheduled_from && (
+        <p className="text-xs text-neutral-500">
+          Submitted again after a reschedule of{' '}
+          <button onClick={() => navigate(`/purchase-request/${prf.rescheduled_from.id}`)} className="font-bold text-primary hover:underline">
+            the earlier request
+          </button>
+          {prf.rescheduled_from.reschedule_date ? ` (suggested date ${fmtShort(prf.rescheduled_from.reschedule_date)})` : ''}.
+        </p>
+      )}
+
       {/* Top info */}
       <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm overflow-hidden">
         <div className="grid grid-cols-1 md:grid-cols-5 divide-y md:divide-y-0 md:divide-x divide-neutral-100">
@@ -565,9 +616,9 @@ export default function PrfDetail() {
             {(prf.approvals ?? []).filter(a => a.comment).map(a => (
               <div key={a.id} className="px-4 py-3 flex items-start gap-3">
                 <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                  a.action === 'approved' ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-600'
+                  { approved: 'bg-green-50 text-green-600', rescheduled: 'bg-amber-50 text-amber-600' }[a.action] ?? 'bg-red-50 text-red-600'
                 }`}>
-                  {a.action === 'approved' ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
+                  {a.action === 'approved' ? <Check className="w-3 h-3" /> : a.action === 'rescheduled' ? <CalendarClock className="w-3 h-3" /> : <X className="w-3 h-3" />}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-bold text-secondary-700">
@@ -597,6 +648,10 @@ export default function PrfDetail() {
               className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-all disabled:opacity-50">
               <XCircle className="w-3.5 h-3.5" /> Reject
             </button>
+            <button onClick={() => setRescheduleDate('')} disabled={busy}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-all disabled:opacity-50">
+              <CalendarClock className="w-3.5 h-3.5" /> Reschedule
+            </button>
             <button onClick={handleApprove} disabled={busy}
               className="flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg transition-all disabled:opacity-50">
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle className="w-3.5 h-3.5" />}
@@ -625,6 +680,37 @@ export default function PrfDetail() {
               <button onClick={handleReject} disabled={busy || !comment.trim()}
                 className="px-5 py-2 text-xs font-bold text-white bg-red-500 hover:bg-red-600 rounded-lg disabled:opacity-50">
                 Confirm Reject
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reschedule dialog */}
+      {rescheduleDate !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => !busy && setRescheduleDate(null)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="flex items-center gap-2 text-sm font-bold text-amber-800"><CalendarClock className="w-4 h-4" /> Reschedule this PRF</p>
+              <button onClick={() => setRescheduleDate(null)} className="p-1 rounded-lg hover:bg-neutral-100 text-neutral-400"><X className="w-4 h-4" /></button>
+            </div>
+            <p className="text-xs text-neutral-500">Not needed now. The requester is asked to submit it again later; suggest a date. The requester chooses the final date when they submit it again.</p>
+            <label className="block">
+              <span className="text-[11px] font-bold text-neutral-500">Suggested date</span>
+              <input type="date" value={rescheduleDate} min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)}
+                onChange={e => setRescheduleDate(e.target.value)}
+                className="mt-1 w-full px-3 py-2 text-sm border border-neutral-200 rounded-lg outline-none focus:border-amber-400" />
+            </label>
+            <textarea value={comment} onChange={e => setComment(e.target.value)} rows={3}
+              placeholder="Reason (optional)…"
+              className="w-full px-3 py-2 text-sm border border-neutral-200 rounded-lg outline-none focus:border-amber-400 resize-none" />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setRescheduleDate(null)}
+                className="px-4 py-2 text-xs font-bold text-neutral-500 hover:bg-neutral-100 rounded-lg">Cancel</button>
+              <button onClick={handleReschedule} disabled={busy || !rescheduleDate}
+                className="px-5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg disabled:opacity-50">
+                Confirm Reschedule
               </button>
             </div>
           </div>

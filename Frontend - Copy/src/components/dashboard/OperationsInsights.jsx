@@ -8,6 +8,7 @@ const stages = [
   ['approved', 'Approved', '#17877f'],
   ['completed', 'Completed', '#0f5f59'],
   ['closed', 'Closed', '#475569'],
+  ['rescheduled', 'Rescheduled', '#d97706'],
   ['rejected', 'Rejected', '#c66a6a'],
   ['cancelled', 'Cancelled', '#a2adb5'],
 ]

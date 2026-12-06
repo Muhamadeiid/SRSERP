@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useSelector } from 'react-redux'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Plus, Trash2, Loader2, CheckCircle, X, FileText, Image as ImageIcon, Upload, Pencil,
-  ChevronDown, ChevronUp, Zap,
+  ChevronDown, ChevronUp, Zap, CalendarClock,
 } from 'lucide-react'
 import { createPrf, getPrf, updatePrf, MATERIAL_CATEGORIES } from '../services/prfService'
 import { PRF_TEMPLATES } from '../utils/prfTemplates'
@@ -40,6 +40,11 @@ export default function PrfNewPage() {
   const navigate = useNavigate()
   const { id } = useParams()
   const isEditing = Boolean(id)
+  // ?reschedule=ID — submit a rescheduled PRF again, starting from its content
+  const [searchParams] = useSearchParams()
+  const rescheduleFromId = isEditing ? null : searchParams.get('reschedule')
+  const sourceId = id || rescheduleFromId
+  const [rescheduledFrom, setRescheduledFrom] = useState(null)
 
   const canSetPrfNumber = user?.role === 'admin' || ['procurement', 'purchasing'].includes(user?.role)
 
@@ -60,16 +65,23 @@ export default function PrfNewPage() {
   const [err, setErr]               = useState('')
   const [templatesOpen, setTemplatesOpen] = useState(true)
   const [addedTemplates, setAddedTemplates] = useState(new Set())
-  const [loading, setLoading] = useState(isEditing)
+  const [loading, setLoading] = useState(Boolean(sourceId))
   const [editingRequester, setEditingRequester] = useState(null)
 
   useEffect(() => {
-    if (!isEditing) return
+    if (!sourceId) return
     let active = true
-    getPrf(id)
+    getPrf(sourceId)
       .then(res => {
         const prf = res?.data
         if (!active || !prf) return
+        if (rescheduleFromId) {
+          if (prf.status !== 'rescheduled' || prf.resubmission || String(prf.requested_by) !== String(user?.id)) {
+            navigate(`/purchase-request/${prf.id}`, { replace: true })
+            return
+          }
+          setRescheduledFrom(prf)
+        }
         const isRequester = String(prf.requested_by) === String(user?.id)
           && prf.status === 'pending_material'
           && (prf.approvals ?? []).length === 0
@@ -79,14 +91,15 @@ export default function PrfNewPage() {
           : (prf.status === 'pending_material' && permissions.includes('prf.approve_material'))
             || (prf.status === 'pending_procurement' && permissions.includes('prf.approve_procurement'))
             || (prf.status === 'pending_depot' && permissions.includes('prf.approve_depot'))
-        if (!isRequester && !canStageEdit) {
-          navigate(`/purchase-request/${id}`, { replace: true })
+        if (!rescheduleFromId && !isRequester && !canStageEdit) {
+          navigate(`/purchase-request/${prf.id}`, { replace: true })
           return
         }
         setEditingRequester(prf.requester ?? null)
         setForm({
-          prf_number: prf.prf_number ?? '',
-          date: String(prf.date ?? '').slice(0, 10),
+          prf_number: rescheduleFromId ? '' : (prf.prf_number ?? ''),
+          // A rescheduled PRF starts from the suggested date; the requester can change it
+          date: String((rescheduleFromId ? (prf.reschedule_date ?? today()) : prf.date) ?? '').slice(0, 10),
           delivery_location: LEGACY_DELIVERY_LOCATIONS[prf.delivery_location] ?? prf.delivery_location ?? '',
           delivery_contact: prf.delivery_contact ?? '',
           requester_phone: prf.requester_phone ?? '',
@@ -107,7 +120,7 @@ export default function PrfNewPage() {
       .catch(e => setErr(e.message || 'Failed to load purchase request'))
       .finally(() => active && setLoading(false))
     return () => { active = false }
-  }, [id, isEditing, navigate, user?.company_email, user?.id, user?.role, user?.permissions])
+  }, [sourceId, rescheduleFromId, navigate, user?.company_email, user?.id, user?.role, user?.permissions])
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 
@@ -199,6 +212,7 @@ export default function PrfNewPage() {
     try {
       const payload = { ...form, items }
       if (!payload.prf_number?.trim()) delete payload.prf_number
+      if (rescheduledFrom) payload.rescheduled_from_id = rescheduledFrom.id
       const res = isEditing ? await updatePrf(id, payload) : await createPrf(payload)
       setSubmitted(res?.data ?? null)
       setTimeout(() => {
@@ -230,6 +244,20 @@ export default function PrfNewPage() {
           ← Back
         </button>
       </div>
+
+      {rescheduledFrom && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <div>
+            <p className="text-xs font-bold text-amber-900">
+              Submitting a rescheduled request again · suggested date {rescheduledFrom.reschedule_date ? new Date(rescheduledFrom.reschedule_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-amber-800">
+              {rescheduledFrom.reschedule_reason ? `Reason: ${rescheduledFrom.reschedule_reason}. ` : ''}Set the date you want in the Date field, review the items, then submit.
+            </p>
+          </div>
+        </div>
+      )}
 
       <form onSubmit={submit} className="bg-white rounded-2xl border border-neutral-100 shadow-sm overflow-hidden">
 

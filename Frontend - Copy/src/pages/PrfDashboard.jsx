@@ -28,6 +28,7 @@ const STATUS_OPTIONS = [
   ['approved',            'Approved'],
   ['completed',           'Completed'],
   ['closed',              'Closed'],
+  ['rescheduled',         'Rescheduled'],
   ['rejected',            'Rejected'],
   ['cancelled',           'Cancelled'],
 ]
@@ -93,8 +94,8 @@ export default function PrfDashboard() {
   useEffect(() => { fetchAll() }, [fetchAll])
 
   const filtered = useMemo(() => prfs.filter(p => {
-    // Rejected and Cancelled show only on their own tabs, not under All
-    if (status === 'all' ? ['rejected', 'cancelled'].includes(p.status) : p.status !== status) return false
+    // Rejected, Cancelled and Rescheduled show only on their own tabs, not under All
+    if (status === 'all' ? ['rejected', 'cancelled', 'rescheduled'].includes(p.status) : p.status !== status) return false
     if (search.trim()) {
       const q = search.toLowerCase()
       return (

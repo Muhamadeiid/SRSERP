@@ -29,6 +29,11 @@ class Prf extends Model
         'completed_by',
         'closed_at',
         'closed_by',
+        'reschedule_date',
+        'reschedule_reason',
+        'rescheduled_by',
+        'rescheduled_at',
+        'rescheduled_from_id',
         'deleted_by',
     ];
 
@@ -38,6 +43,8 @@ class Prf extends Model
         'notes_images'      => 'array',
         'completed_at'      => 'datetime',
         'closed_at'         => 'datetime',
+        'reschedule_date'   => 'date:Y-m-d',
+        'rescheduled_at'    => 'datetime',
     ];
 
     public function completer()
@@ -48,6 +55,23 @@ class Prf extends Model
     public function closer()
     {
         return $this->belongsTo(User::class, 'closed_by');
+    }
+
+    public function rescheduler()
+    {
+        return $this->belongsTo(User::class, 'rescheduled_by');
+    }
+
+    /** The PRF this one was resubmitted from, after a reschedule. */
+    public function rescheduledFrom()
+    {
+        return $this->belongsTo(Prf::class, 'rescheduled_from_id');
+    }
+
+    /** The new PRF submitted again after this one was rescheduled. */
+    public function resubmission()
+    {
+        return $this->hasOne(Prf::class, 'rescheduled_from_id');
     }
 
     public function requester()

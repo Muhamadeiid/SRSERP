@@ -146,6 +146,9 @@ class PrfController extends Controller
             'activities.actor:id,name,role',
             'completer:id,name,role',
             'closer:id,name,role',
+            'rescheduler:id,name,role',
+            'rescheduledFrom:id,prf_number,reschedule_date,reschedule_reason',
+            'resubmission:id,prf_number,rescheduled_from_id,status',
         ]);
 
         // A signature can be saved on the user account (by its owner) or on the
@@ -202,6 +205,7 @@ class PrfController extends Controller
             'items.*.unit'                  => 'nullable|string|max:50',
             'items.*.ehs_requirements'      => 'nullable|in:SDS,No EHS Required',
             'items.*.required_by_date'      => 'nullable|date',
+            'rescheduled_from_id'           => 'nullable|integer|exists:prfs,id',
         ]);
 
         if ($v->fails()) {
@@ -210,6 +214,13 @@ class PrfController extends Controller
 
         $data = $v->validated();
         $user = auth()->user();
+
+        if (filled($data['rescheduled_from_id'] ?? null)) {
+            $original = Prf::find($data['rescheduled_from_id']);
+            if (!$original || $original->status !== 'rescheduled' || (int) $original->requested_by !== (int) $user->id) {
+                return response()->json(['success' => false, 'message' => 'Only your own rescheduled PRF can be submitted again'], 422);
+            }
+        }
 
         if (filled($data['prf_number'] ?? null)) {
             abort_unless($this->canNumberRequests($user), 403, 'Only Procurement can assign a tracking number');
@@ -224,7 +235,15 @@ class PrfController extends Controller
             : (int) now()->year;
 
         $prf = DB::transaction(function () use ($data, $user, $requestYear) {
+            if (filled($data['rescheduled_from_id'] ?? null)) {
+                Prf::query()->lockForUpdate()->findOrFail($data['rescheduled_from_id']);
+                if (Prf::where('rescheduled_from_id', $data['rescheduled_from_id'])->exists()) {
+                    throw ValidationException::withMessages(['rescheduled_from_id' => 'This rescheduled PRF was already submitted again']);
+                }
+            }
+
             $prf = Prf::create([
+                'rescheduled_from_id' => $data['rescheduled_from_id'] ?? null,
                 'prf_number'        => filled($data['prf_number'] ?? null) ? $data['prf_number'] : Prf::generateNumber($requestYear),
                 'requested_by'      => $user->id,
                 'date'              => $data['date']              ?? now()->toDateString(),
@@ -678,6 +697,90 @@ class PrfController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Rejected',
+                'data'    => $lockedPrf->fresh(['requester', 'items', 'approvals.approver']),
+            ]);
+        });
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  RESCHEDULE — not now: the approver suggests a later date and the
+    //  requester submits the PRF again on the date they choose.
+    // ─────────────────────────────────────────────────────────────
+    public function reschedule(Request $request, Prf $prf): JsonResponse
+    {
+        $user = auth()->user();
+
+        $v = Validator::make($request->all(), [
+            'date'    => 'required|date|after:today',
+            'comment' => 'nullable|string|max:1000',
+        ], [
+            'date.after' => 'The suggested date must be after today',
+        ]);
+        if ($v->fails()) {
+            return response()->json(['success' => false, 'errors' => $v->errors()], 422);
+        }
+
+        return DB::transaction(function () use ($prf, $user, $request) {
+            $lockedPrf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
+            $stage = self::PIPELINE[$lockedPrf->status] ?? null;
+
+            if (!$stage) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This PRF cannot be rescheduled at its current state',
+                ], 422);
+            }
+
+            if (!$this->userCanActInStage($user, $stage)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Only {$stage['label']} can reschedule at this stage",
+                ], 403);
+            }
+
+            $date = date('Y-m-d', strtotime($request->input('date')));
+            $reason = trim((string) $request->input('comment')) ?: null;
+
+            PrfApproval::create([
+                'prf_id'      => $lockedPrf->id,
+                'role'        => $stage['role'],
+                'action'      => 'rescheduled',
+                'approver_id' => $user->id,
+                'comment'     => 'Reschedule to ' . date('d M Y', strtotime($date)) . ($reason ? ": {$reason}" : ''),
+                'acted_at'    => now(),
+            ]);
+
+            // Like a rejection, the number is released: the PRF submitted
+            // again later takes a new number in its turn.
+            $originalNumber = $lockedPrf->prf_number;
+            $voidNumber     = str_ends_with($originalNumber, '-VOID') ? $originalNumber : $originalNumber . '-VOID';
+
+            $lockedPrf->update([
+                'status'            => 'rescheduled',
+                'prf_number'        => $voidNumber,
+                'reschedule_date'   => $date,
+                'reschedule_reason' => $reason,
+                'rescheduled_by'    => $user->id,
+                'rescheduled_at'    => now(),
+            ]);
+            $this->closePrfTrackingGap($originalNumber, $lockedPrf->id);
+
+            Notification::resolveFor('prf_id', $lockedPrf->id);
+            if ($lockedPrf->requested_by) {
+                Notification::notifyUser(
+                    $lockedPrf->requested_by,
+                    'prf_rescheduled',
+                    "PRF Rescheduled — {$originalNumber}",
+                    "{$user->name} ({$stage['label']}) asked you to submit this PRF again on another date. Suggested date: "
+                        . date('d M Y', strtotime($date)) . ($reason ? ". Reason: {$reason}" : ''),
+                    ['prf_id' => $lockedPrf->id, 'path' => "/purchase-request/{$lockedPrf->id}"],
+                    true
+                );
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Rescheduled',
                 'data'    => $lockedPrf->fresh(['requester', 'items', 'approvals.approver']),
             ]);
         });

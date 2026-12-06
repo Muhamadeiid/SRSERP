@@ -22,6 +22,7 @@ const VALID_STATUSES = new Set([
   'pending_ehs',
   'pending_depot',
   'approved',
+  'rescheduled',
   'rejected',
   'cancelled',
 ])
@@ -80,10 +81,10 @@ export default function PrfMasterList() {
   }, [search])
 
   // Completed and Closed PRFs have their own lists under the main one.
-  // Rejected and Cancelled show only on their own tabs, not under All.
+  // Rejected, Cancelled and Rescheduled show only on their own tabs, not under All.
   const rows = useMemo(() => prfs
     .filter(p => !['completed', 'closed'].includes(p.status)
-      && (status === 'all' ? !['rejected', 'cancelled'].includes(p.status) : p.status === status)
+      && (status === 'all' ? !['rejected', 'cancelled', 'rescheduled'].includes(p.status) : p.status === status)
       && matchesSearch(p))
     .sort(byNumber), [prfs, status, matchesSearch])
   const completedRows = useMemo(() => prfs
@@ -152,6 +153,7 @@ export default function PrfMasterList() {
     ['pending_ehs',         'Pending EHS'],
     ['pending_depot',       'Pending Depot'],
     ['approved',            'Approved'],
+    ['rescheduled',         'Rescheduled'],
     ['rejected',            'Rejected'],
     ['cancelled',           'Cancelled'],
   ]

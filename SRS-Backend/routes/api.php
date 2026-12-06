@@ -184,6 +184,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::post('/prfs/{prf}/reopen',    [PrfController::class, 'reopen']);
         Route::post('/prfs/{prf}/approve',     [PrfController::class, 'approve']);
         Route::post('/prfs/{prf}/reject',      [PrfController::class, 'reject']);
+        Route::post('/prfs/{prf}/reschedule',  [PrfController::class, 'reschedule']);
         Route::put('/prfs/{prf}/tracking-no',  [PrfController::class, 'updateTrackingNo']);
 
         // Purchase Orders — Admin, Depot Manager, Purchasing only (gated in controller)

@@ -45,6 +45,8 @@ export const reopenPrf    = (id)            => request(`/procurement/prfs/${id}/
 export const PRF_COMPLETE_ROLES = ['admin', 'depot_manager', 'procurement']
 export const approvePrf   = (id, comment)   => request(`/procurement/prfs/${id}/approve`,    { method: 'POST', body: JSON.stringify({ comment }) })
 export const rejectPrf    = (id, comment)   => request(`/procurement/prfs/${id}/reject`,     { method: 'POST', body: JSON.stringify({ comment }) })
+// Not now: the approver suggests a later date, the requester submits it again then
+export const reschedulePrf = (id, date, comment) => request(`/procurement/prfs/${id}/reschedule`, { method: 'POST', body: JSON.stringify({ date, comment }) })
 
 // Procurement-only — manually set PRF number before printing
 export const updatePrfNumber = (id, prf_number) =>
@@ -60,6 +62,7 @@ export const PRF_STATUS_LABELS = {
   approved:             'Approved',
   completed:            'Completed',
   closed:               'Closed',
+  rescheduled:          'Rescheduled',
   rejected:             'Rejected',
   cancelled:            'Cancelled',
 }
@@ -73,6 +76,7 @@ export const PRF_STATUS_STYLES = {
   approved:             'bg-green-50    text-green-700   border-green-200',
   completed:            'bg-teal-50     text-teal-800    border-teal-300',
   closed:               'bg-slate-100   text-slate-700   border-slate-300',
+  rescheduled:          'bg-amber-50    text-amber-800   border-amber-300',
   rejected:             'bg-red-50      text-red-700     border-red-200',
   cancelled:            'bg-neutral-100 text-neutral-500 border-neutral-300',
 }

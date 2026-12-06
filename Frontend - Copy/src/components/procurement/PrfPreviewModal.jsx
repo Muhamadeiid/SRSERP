@@ -13,6 +13,7 @@ const stageText = {
   approved: 'Fully approved',
   completed: 'Completed · purchase order approved',
   closed: 'Closed · goods received in the store',
+  rescheduled: 'Rescheduled · submit it again on a later date',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
 }
