@@ -166,13 +166,15 @@ export async function generateReleaseNote(note) {
   const requester = note?.requested_by ?? note?.requestedBy ?? null
   const specialist = note?.inventory_specialist ?? note?.inventorySpecialist ?? null
 
-  const [logo, requesterSign, specialistSign] = await Promise.all([
+  // The note can be printed at any stage. Only the engineer who raised it
+  // signs, and only once it is approved (released or later); the Material
+  // Controller's row keeps their name without a signature.
+  const approved = ['released', 'closed'].includes(note?.status)
+  const [logo, requesterSign] = await Promise.all([
     bytesFromUrl('/logo.png'),
-    loadSignature(requester?.e_signature),
-    // The store side's signature is only appropriate once the note has been
-    // released — that's the point where the Material Controller signs off.
-    note?.status === 'released' ? loadSignature(specialist?.e_signature) : Promise.resolve(null),
+    approved ? loadSignature(requester?.e_signature) : Promise.resolve(null),
   ])
+  const specialistSign = null
 
   // ── Page header: logo | "Release Note" ─────────────────────────────────────
   const header = new Header({ children: [table(HEAD_COLS, [row([
