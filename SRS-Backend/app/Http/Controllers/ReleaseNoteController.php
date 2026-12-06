@@ -127,12 +127,7 @@ class ReleaseNoteController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
-        $v = Validator::make($request->all(), [
-            'items'                 => 'required|array|min:1',
-            'items.*.item_name'     => 'required|string|max:500',
-            'items.*.unit'          => 'nullable|string|max:50',
-            'items.*.qty_requested' => 'nullable|numeric|min:0',
-        ]);
+        $v = Validator::make($request->all(), $this->requesterRules());
 
         if ($v->fails()) {
             return response()->json(['success' => false, 'errors' => $v->errors()], 422);
@@ -151,7 +146,7 @@ class ReleaseNoteController extends Controller
                 'requested_by_date'        => now()->toDateString(),
                 'status'                   => 'pending',
                 'created_by'               => $user->id,
-            ]);
+            ] + $this->requesterAttributes($v->validated()));
 
             $no = 0;
             foreach ($v->validated()['items'] as $row) {
@@ -196,7 +191,7 @@ class ReleaseNoteController extends Controller
 
         $canEdit = $fulfils
             || ($prepares && in_array($releaseNote->status, ['pending', 'ready_for_approval', 'rejected'], true))
-            || ($owns && $releaseNote->status === 'pending');
+            || ($owns && in_array($releaseNote->status, self::REQUESTER_EDITABLE, true));
 
         if (!$canEdit) {
             return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
@@ -231,6 +226,8 @@ class ReleaseNoteController extends Controller
                 $releaseNote->update($this->fulfilAttributes($data));
             } elseif ($prepares) {
                 $releaseNote->update($this->prepareAttributes($data));
+            } else {
+                $releaseNote->update($this->requesterAttributes($data));
             }
 
             if (array_key_exists('items', $data)) {
@@ -239,6 +236,13 @@ class ReleaseNoteController extends Controller
 
             $releaseNote->refresh();
             $after = $this->snapshot($releaseNote);
+
+            // The requester changed the parts after the store prepared them:
+            // it goes back to the store to be prepared again.
+            if (!$fulfils && !$prepares && $releaseNote->status === 'ready_for_approval'
+                && $before['items'] != $after['items']) {
+                $releaseNote->update(['status' => 'pending']);
+            }
 
             $this->logDiff($releaseNote, $user, $before, $after);
             $this->logStatusTransition($releaseNote, $user, $previousStatus, $releaseNote->status);
@@ -305,12 +309,41 @@ class ReleaseNoteController extends Controller
         if ($prepares) {
             return $this->prepareRules();
         }
+        return $this->requesterRules();
+    }
+
+    /** Statuses in which the requester can still edit their own note: until it is approved. */
+    private const REQUESTER_EDITABLE = ['pending', 'ready_for_approval'];
+
+    /** The requester's items plus the job details, which are all optional. */
+    private function requesterRules(): array
+    {
         return [
             'items'                 => 'required|array|min:1',
             'items.*.item_name'     => 'required|string|max:500',
             'items.*.unit'          => 'nullable|string|max:50',
             'items.*.qty_requested' => 'nullable|numeric|min:0',
+            'trainset_asset_name'   => 'nullable|string|max:255',
+            'work_order'            => 'nullable|string|max:255',
+            'type'                  => 'nullable|in:pm,cm',
+            'plan_status'           => 'nullable|in:plan,over_plan',
+            'over_plan_reason'      => 'nullable|string|max:500',
         ];
+    }
+
+    private function requesterAttributes(array $data): array
+    {
+        $attributes = [];
+        foreach (['trainset_asset_name', 'work_order', 'type', 'plan_status', 'over_plan_reason'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $attributes[$key] = $data[$key];
+            }
+        }
+        if (array_key_exists('plan_status', $attributes) && $attributes['plan_status'] !== 'over_plan') {
+            $attributes['over_plan_reason'] = null;
+        }
+
+        return $attributes;
     }
 
     private function fulfilRules(): array

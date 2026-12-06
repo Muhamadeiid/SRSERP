@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import {
-  Download, FileOutput, Loader2, Plus, Search, Trash2, X,
+  Check, Download, FileOutput, Loader2, Plus, RotateCcw, Search, Send, Trash2, X,
 } from 'lucide-react'
 import {
   createReleaseNote, deleteReleaseNote, getInventorySpecialist,
@@ -189,6 +189,60 @@ function ActivityLog({ activities }) {
   </div>
 }
 
+/** Statuses in which the requester can still edit their own note: until it is approved. */
+const REQUESTER_EDITABLE = ['pending', 'ready_for_approval']
+
+/**
+ * ☐ / ☒ tick boxes styled after the paper form. Only one of PM/CM (and
+ * Plan/Over plan) can be ticked at a time; clicking a ticked box unticks it.
+ */
+function TickBox({ checked, label, disabled, onClick }) {
+  return <button
+    type="button"
+    disabled={disabled}
+    onClick={onClick}
+    aria-pressed={checked}
+    className="flex items-center gap-2 text-sm text-secondary hover:text-primary disabled:cursor-default disabled:hover:text-secondary"
+  >
+    <span className="flex h-4 w-4 items-center justify-center border border-black bg-white text-[11px] leading-none">
+      {checked ? '✕' : ''}
+    </span>
+    {label}
+  </button>
+}
+
+/** Trainset, work order, PM/CM and Plan/Over plan — shared by the requester and the store. */
+function JobDetails({ form, set, disabled = false, lead = null, trail = null }) {
+  const tick = (group, value, label) => <TickBox
+    key={value}
+    checked={form[group] === value}
+    label={label}
+    disabled={disabled}
+    onClick={() => set(group, form[group] === value ? '' : value)}
+  />
+
+  return <div className="grid gap-4 rounded-md border border-neutral-200 p-4 md:grid-cols-4">
+    {lead}
+    <label><span className={labelClass}>Trainset / Asset</span><input disabled={disabled} className={inputClass} maxLength={255} value={form.trainset_asset_name} onChange={e => set('trainset_asset_name', e.target.value)} /></label>
+    <label><span className={labelClass}>Work order</span><input disabled={disabled} className={inputClass} maxLength={255} value={form.work_order} onChange={e => set('work_order', e.target.value)} /></label>
+    {trail}
+    <div><span className={labelClass}>Type</span><div className="flex gap-4 pt-1">{tick('type', 'pm', 'PM')}{tick('type', 'cm', 'CM')}</div></div>
+    <div><span className={labelClass}>Status</span><div className="flex gap-4 pt-1">{tick('plan_status', 'plan', 'Plan')}{tick('plan_status', 'over_plan', 'Over plan')}</div></div>
+    <label className="md:col-span-2">
+      <span className={labelClass}>Reason if not in plan</span>
+      <input className={inputClass} maxLength={500} disabled={disabled || form.plan_status !== 'over_plan'} value={form.over_plan_reason} onChange={e => set('over_plan_reason', e.target.value)} />
+    </label>
+  </div>
+}
+
+const jobDetailsOf = note => ({
+  trainset_asset_name: note?.trainset_asset_name || '',
+  work_order: note?.work_order || '',
+  type: note?.type || '',
+  plan_status: note?.plan_status || '',
+  over_plan_reason: note?.over_plan_reason || '',
+})
+
 const emptyItem = () => ({
   item_name: '', qty_requested: '', unit: '', code: '', qty_released: '', qty_returned: '',
   actual_qty: '', actual_touched: false, check_type: '',
@@ -247,9 +301,11 @@ function ReceiverPicker({ value, onPick }) {
 /** Stage 1 — the requesting engineer lists what they need. */
 function RequestModal({ note, readOnly = false, onClose, onSaved }) {
   const user = useSelector(state => state.auth.user)
-  // Store staff open every request in read-only mode; the requester's own
-  // pending draft is the only case that's still editable.
-  const locked = readOnly || (Boolean(note) && note.status !== 'pending')
+  // Store staff open every request in read-only mode; the requester edits
+  // their own note until it is approved.
+  const locked = readOnly || (Boolean(note) && !REQUESTER_EDITABLE.includes(note.status))
+  const [job, setJob] = useState(() => jobDetailsOf(note))
+  const setJobField = (key, value) => setJob(current => ({ ...current, [key]: value }))
   const [items, setItems] = useState(() => (note?.items?.length
     ? note.items.map(item => ({ ...emptyItem(), ...item, unit: item.unit || '' }))
     : [emptyItem()]))
@@ -265,7 +321,13 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
     const rows = items.filter(item => item.item_name.trim())
     if (!rows.length) { setError('Add at least one item.'); return }
     setSaving(true); setError('')
+    const blank = value => (value.trim() === '' ? null : value.trim())
     const payload = {
+      trainset_asset_name: blank(job.trainset_asset_name),
+      work_order: blank(job.work_order),
+      type: job.type || null,
+      plan_status: job.plan_status || null,
+      over_plan_reason: job.plan_status === 'over_plan' ? blank(job.over_plan_reason) : null,
       items: rows.map(item => ({
         item_name: item.item_name.trim(),
         qty_requested: item.qty_requested === '' ? null : item.qty_requested,
@@ -283,7 +345,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
   }
 
   return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-3" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-    <form onSubmit={submit} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white shadow-2xl">
+    <form onSubmit={submit} className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-lg bg-white shadow-2xl">
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-neutral-200 bg-white px-5 py-4">
         <div>
           <h2 className="text-lg font-bold text-secondary">{note ? `Edit request ${note.prn_number}` : 'Request parts'}</h2>
@@ -302,6 +364,15 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
         </div>
 
         {note && <RequestTracker note={note} />}
+
+        <div>
+          <span className={labelClass}>Job details <span className="normal-case tracking-normal text-neutral-400">(optional)</span></span>
+          <JobDetails form={job} set={setJobField} disabled={locked} />
+        </div>
+
+        {note?.status === 'ready_for_approval' && !locked && <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          The store has already prepared this request. If you change the items, it goes back to the store to be prepared again.
+        </p>}
 
         <div>
           <span className={labelClass}>Items needed</span>
@@ -367,11 +438,7 @@ function RequestModal({ note, readOnly = false, onClose, onSaved }) {
 function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
   const [form, setForm] = useState(() => ({
     date: String(note.date || '').slice(0, 10),
-    type: note.type || '',
-    plan_status: note.plan_status || '',
-    over_plan_reason: note.over_plan_reason || '',
-    trainset_asset_name: note.trainset_asset_name || '',
-    work_order: note.work_order || '',
+    ...jobDetailsOf(note),
     inventory_specialist_date: String(note.inventory_specialist_date || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
     status: note.status,
     store_remark: note.store_remark || '',
@@ -419,8 +486,12 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
     items: current.items.length > 1 ? current.items.filter((_, i) => i !== index) : [emptyItem()],
   }))
 
-  const submit = async event => {
-    event.preventDefault()
+  /** Saves the note; `nextStatus` moves it on (approve, reject, send for approval…). */
+  const save = async nextStatus => {
+    if (nextStatus === 'rejected' && !form.store_remark.trim()) {
+      setError('Write the reason in "Note to engineer" before rejecting.')
+      return
+    }
     setSaving(true); setError('')
     const blank = value => (value === '' ? null : value)
     const payload = {
@@ -428,7 +499,7 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
       over_plan_reason: blank(form.over_plan_reason),
       trainset_asset_name: blank(form.trainset_asset_name), work_order: blank(form.work_order),
       inventory_specialist_date: blank(form.inventory_specialist_date),
-      status: form.status,
+      status: nextStatus || form.status,
       store_remark: blank(form.store_remark),
       items: form.items.filter(item => item.item_name.trim()).map(item => ({
         item_name: item.item_name, unit: blank(item.unit),
@@ -449,18 +520,17 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
     }
   }
 
-  // ☐ / ☒ tick boxes styled after the paper form. Only one of PM/CM (and
-  // Plan/Over plan) can be checked at a time; clicking a ticked box unticks it.
-  const checkbox = (group, value, label) => <button
-    type="button" key={value}
-    onClick={() => set(group, form[group] === value ? '' : value)}
-    aria-pressed={form[group] === value}
-    className="flex items-center gap-2 text-sm text-secondary hover:text-primary"
+  const submit = event => { event.preventDefault(); save() }
+  const open = ['pending', 'ready_for_approval'].includes(note.status)
+  const decision = (label, Icon, nextStatus, tone, title) => <button
+    type="button"
+    key={nextStatus}
+    disabled={saving}
+    title={title}
+    onClick={() => save(nextStatus)}
+    className={`inline-flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-bold disabled:opacity-60 ${tone}`}
   >
-    <span className="flex h-4 w-4 items-center justify-center border border-black bg-white text-[11px] leading-none">
-      {form[group] === value ? '✕' : ''}
-    </span>
-    {label}
+    <Icon className="h-4 w-4" />{label}
   </button>
 
   return <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/40 p-3" onMouseDown={e => e.target === e.currentTarget && onClose()}>
@@ -478,19 +548,12 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
       <div className="space-y-4 p-5">
         {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
 
-        <div className="grid gap-4 rounded-md border border-neutral-200 p-4 md:grid-cols-4">
-          <label><span className={labelClass}>Date</span><input type="date" className={inputClass} value={form.date} onChange={e => set('date', e.target.value)} /></label>
-          <label><span className={labelClass}>Trainset / Asset</span><input className={inputClass} maxLength={255} value={form.trainset_asset_name} onChange={e => set('trainset_asset_name', e.target.value)} /></label>
-          <label><span className={labelClass}>Work order</span><input className={inputClass} maxLength={255} value={form.work_order} onChange={e => set('work_order', e.target.value)} /></label>
-          <label><span className={labelClass}>Issue date</span><input type="date" className={inputClass} value={form.inventory_specialist_date} onChange={e => set('inventory_specialist_date', e.target.value)} /></label>
-
-          <div><span className={labelClass}>Type</span><div className="flex gap-4 pt-1">{checkbox('type', 'pm', 'PM')}{checkbox('type', 'cm', 'CM')}</div></div>
-          <div><span className={labelClass}>Status</span><div className="flex gap-4 pt-1">{checkbox('plan_status', 'plan', 'Plan')}{checkbox('plan_status', 'over_plan', 'Over plan')}</div></div>
-          <label className="md:col-span-2">
-            <span className={labelClass}>Reason if not in plan</span>
-            <input className={inputClass} maxLength={500} disabled={form.plan_status !== 'over_plan'} value={form.over_plan_reason} onChange={e => set('over_plan_reason', e.target.value)} />
-          </label>
-        </div>
+        <JobDetails
+          form={form}
+          set={set}
+          lead={<label><span className={labelClass}>Date</span><input type="date" className={inputClass} value={form.date} onChange={e => set('date', e.target.value)} /></label>}
+          trail={<label><span className={labelClass}>Issue date</span><input type="date" className={inputClass} value={form.inventory_specialist_date} onChange={e => set('inventory_specialist_date', e.target.value)} /></label>}
+        />
 
         <div className="overflow-x-auto rounded-md border border-neutral-200">
           <table className="w-full min-w-[1400px] text-sm">
@@ -571,28 +634,27 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
           <input
             className={inputClass}
             maxLength={500}
-            required={form.status === 'rejected'}
-            placeholder={form.status === 'rejected' ? 'Why is it rejected?' : 'Optional'}
+            placeholder={canFulfil && open ? 'Optional · required when rejecting' : 'Optional'}
             value={form.store_remark}
             onChange={e => set('store_remark', e.target.value)}
           />
         </label>
-        <select className="rounded-md border border-neutral-200 px-3 py-2 text-sm" value={form.status} onChange={e => set('status', e.target.value)}>
-          <option value="pending">Pending store</option>
-          <option value="ready_for_approval">Ready for approval</option>
-          {canFulfil && <option value="released">Released</option>}
-          {canFulfil && <option value="rejected">Rejected</option>}
-          {canFulfil && <option value="closed">Closed</option>}
-        </select>
         <button type="button" onClick={onClose} className="rounded-md border border-neutral-200 px-4 py-2 text-sm font-semibold">Cancel</button>
-        {!canFulfil && form.status !== 'ready_for_approval' && <button
-          type="button"
-          onClick={() => set('status', 'ready_for_approval')}
-          className="rounded-md border border-indigo-300 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
-        >Mark ready for approval</button>}
-        <button disabled={saving} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-bold text-white disabled:opacity-60">
+        <button disabled={saving} className="inline-flex items-center gap-2 rounded-md border border-primary/30 bg-white px-4 py-2 text-sm font-bold text-primary hover:bg-primary/5 disabled:opacity-60">
           {saving && <Loader2 className="h-4 w-4 animate-spin" />}Save
         </button>
+        {!canFulfil && note.status === 'pending' && decision('Send for approval', Send, 'ready_for_approval',
+          'border border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100', 'Save and mark the note ready for approval')}
+        {!canFulfil && note.status === 'ready_for_approval' && decision('Back to store', RotateCcw, 'pending',
+          'border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50', 'Take it back to prepare it again')}
+        {canFulfil && open && decision('Reject', X, 'rejected',
+          'border border-red-200 bg-red-50 text-red-600 hover:bg-red-100', 'Reject — write the reason in Note to engineer')}
+        {canFulfil && open && decision('Approve & Release', Check, 'released',
+          'bg-green-600 text-white hover:bg-green-700', 'Approve, release the parts and sign the note')}
+        {canFulfil && note.status === 'released' && decision('Close', Check, 'closed',
+          'bg-secondary text-white hover:bg-secondary/90', 'Close the note')}
+        {canFulfil && ['rejected', 'closed'].includes(note.status) && decision('Reopen', RotateCcw, 'pending',
+          'border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50', 'Reopen the note')}
       </div>
     </form>
   </div>
