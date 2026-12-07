@@ -5,6 +5,9 @@ $mysqld = Join-Path $mysqlDir 'bin\mysqld.exe'
 $mysqladmin = Join-Path $mysqlDir 'bin\mysqladmin.exe'
 $myIni = Join-Path $mysqlDir 'my.ini'
 $php = Join-Path $stack 'php\php.exe'
+# Windows PHP needs OpenSSL's config file to create keys (desktop notifications)
+$sslConf = Join-Path (Split-Path $php) 'extras\ssl\openssl.cnf'
+if (Test-Path $sslConf) { $env:OPENSSL_CONF = $sslConf }
 $bd = Join-Path $stack 'srserp\SRS-Backend'
 $logDir = 'C:\Users\RotemSRS_ERP\Desktop'
 $launcherLog = Join-Path $logDir 'srs-launcher.log'

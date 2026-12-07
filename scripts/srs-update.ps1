@@ -28,6 +28,9 @@ $bd = 'C:\Users\RotemSRS_ERP\srs_stack\srserp'
 $backend = Join-Path $bd 'SRS-Backend'
 $frontend = Join-Path $bd 'Frontend - Copy'
 $php = 'C:\Users\RotemSRS_ERP\srs_stack\php\php.exe'
+# Windows PHP needs OpenSSL's config file to create keys (desktop notifications)
+$sslConf = Join-Path (Split-Path $php) 'extras\ssl\openssl.cnf'
+if (Test-Path $sslConf) { $env:OPENSSL_CONF = $sslConf }
 $composer = 'C:\Users\RotemSRS_ERP\srs_stack\composer.phar'
 $nodeDir = 'C:\Users\RotemSRS_ERP\srs_stack\node_msi\PFiles64\nodejs'
 $scriptHashBefore = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash

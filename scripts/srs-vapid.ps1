@@ -11,6 +11,9 @@ $envFile = Join-Path $backend '.env'
 
 if (-not (Test-Path $envFile)) { throw "Not found: $envFile" }
 if (-not (Test-Path $php))     { throw "Not found: $php" }
+# Windows PHP needs OpenSSL's config file to create keys (desktop notifications)
+$sslConf = Join-Path (Split-Path $php) 'extras\ssl\openssl.cnf'
+if (Test-Path $sslConf) { $env:OPENSSL_CONF = $sslConf }
 
 $lines = [IO.File]::ReadAllLines($envFile)
 $hasPublic  = $lines | Where-Object { $_ -match '^VAPID_PUBLIC_KEY=\S+' }
