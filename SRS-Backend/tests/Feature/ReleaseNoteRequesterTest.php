@@ -107,6 +107,30 @@ class ReleaseNoteRequesterTest extends TestCase
         $this->assertNotNull($note->approved_at);
         $this->assertSame($store->id, $note->released_by);
         $this->assertTrue(Notification::where('user_id', $engineer->id)->where('type', 'release_note_released')->exists());
+
+        // Released is the last step: there is no separate close
+        Sanctum::actingAs($controller);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'close'])->assertStatus(422);
+    }
+
+    public function test_admin_and_material_controller_can_issue_the_parts(): void
+    {
+        foreach (['admin', 'material_controller'] as $role) {
+            Sanctum::actingAs($this->user('staff'));
+            $id = $this->postJson('/api/release-notes', ['items' => [['item_name' => 'O-ring', 'qty_requested' => 1]]])
+                ->json('data.id');
+
+            Sanctum::actingAs($this->user($role));
+            $this->postJson("/api/release-notes/{$id}/action", ['action' => 'release'])
+                ->assertOk()->assertJsonPath('data.status', 'released');
+        }
+
+        // They can raise a note themselves too
+        foreach (['admin', 'material_controller'] as $role) {
+            Sanctum::actingAs($this->user($role));
+            $this->postJson('/api/release-notes', ['items' => [['item_name' => 'Bolt', 'qty_requested' => 2]]])
+                ->assertCreated()->assertJsonPath('data.status', 'pending');
+        }
     }
 
     public function test_the_store_issues_first_when_the_material_controller_is_away(): void

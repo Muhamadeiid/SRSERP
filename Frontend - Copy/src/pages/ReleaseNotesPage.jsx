@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import {
   Boxes, Check, CheckCircle2, CircleDot, Package, ChevronLeft, ChevronRight, CircleDashed, ClipboardCheck, Download,
-  FileOutput, Inbox, Loader2, Lock, Plus, RotateCcw, Search, Send, Trash2, X, XCircle,
+  FileOutput, Inbox, Loader2, Plus, RotateCcw, Search, Send, Trash2, X, XCircle,
 } from 'lucide-react'
 import {
   actOnReleaseNote, createReleaseNote, deleteReleaseNote, getInventorySpecialist,
@@ -791,13 +791,11 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
         </button>}
         {canFulfil && notIssued && decision('Reject', X, 'reject',
           'border border-red-200 bg-red-50 text-red-600 hover:bg-red-100', 'Reject — write the reason in Note to engineer')}
-        {canFulfil && !note.approved_at && ['pending', 'released', 'closed'].includes(note.status) && decision('Approve', Check, 'approve',
+        {canFulfil && !note.approved_at && ['pending', 'released'].includes(note.status) && decision('Approve', Check, 'approve',
           'bg-green-600 text-white hover:bg-green-700', 'Approve — your name and e-signature go on the note')}
         {notIssued && decision('Issue parts · Released', Send, 'release',
           'bg-primary text-white hover:bg-primary/90', 'The parts were handed over — mark the note released')}
-        {canFulfil && note.status === 'released' && decision('Close', Lock, 'close',
-          'border border-neutral-200 bg-white text-secondary hover:bg-neutral-50', 'Close the note')}
-        {canFulfil && ['rejected', 'closed'].includes(note.status) && decision('Reopen', RotateCcw, 'reopen',
+        {canFulfil && note.status === 'rejected' && decision('Reopen', RotateCcw, 'reopen',
           'border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50', 'Reopen the note')}
       </div>
     </form>
@@ -813,7 +811,6 @@ const STATUS_CARDS = [
   { key: 'approved', label: 'Approved · to issue', Icon: ClipboardCheck, tone: 'text-indigo-700 bg-indigo-50' },
   { key: 'released', label: 'Released', Icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50' },
   { key: 'rejected', label: 'Rejected', Icon: XCircle, tone: 'text-red-700 bg-red-50' },
-  { key: 'closed', label: 'Closed', Icon: Lock, tone: 'text-neutral-600 bg-neutral-100' },
 ]
 const statusDot = {
   pending: 'bg-amber-500', ready_for_approval: 'bg-amber-500', approved: 'bg-indigo-500', released: 'bg-emerald-500',
@@ -926,7 +923,7 @@ export default function ReleaseNotesPage() {
                 : 'Your part requests and where they stand'} · SRS-INV-P01-F06
         </p>
       </div>
-      {!canView && tab === 'notes' && <button onClick={() => setChoosing(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-primary/90">
+      {(!canView || canFulfil) && tab === 'notes' && <button onClick={() => setChoosing(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-primary/90">
         <Plus className="h-4 w-4" />Request parts
       </button>}
     </div>
@@ -937,7 +934,7 @@ export default function ReleaseNotesPage() {
     </div>}
 
     {tab === 'items' && canManageItems ? <ItemsCatalog /> : <>
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {STATUS_CARDS.map(({ key, label, Icon, tone }) => <button
           key={key}
           onClick={() => setStatus(key)}

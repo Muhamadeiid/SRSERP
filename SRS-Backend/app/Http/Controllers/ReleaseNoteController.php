@@ -261,14 +261,13 @@ class ReleaseNoteController extends Controller
      * POST /release-notes/{id}/action — one step of the cycle:
      *   approve  Material Controller signs (pending, or already issued)
      *   reject   Material Controller turns it down before it is issued
-     *   release  the store issues the parts (pending or approved)
-     *   close    archive an issued note
-     *   reopen   rejected → pending, closed → released
+     *   release  the store issues the parts (pending or approved) — the last step
+     *   reopen   rejected → pending
      */
     public function act(Request $request, ReleaseNote $releaseNote): JsonResponse
     {
         $data = $request->validate([
-            'action' => 'required|in:approve,reject,release,close,reopen',
+            'action' => 'required|in:approve,reject,release,reopen',
             'remark' => 'nullable|string|max:500',
         ]);
         $user = auth()->user();
@@ -282,11 +281,10 @@ class ReleaseNoteController extends Controller
             $from = $note->status;
 
             $allowed = match ($action) {
-                'approve' => $fulfils && $note->approved_at === null && in_array($from, ['pending', 'released', 'closed'], true),
+                'approve' => $fulfils && $note->approved_at === null && in_array($from, ['pending', 'released'], true),
                 'reject'  => $fulfils && in_array($from, ['pending', 'approved'], true),
                 'release' => $prepares && in_array($from, ['pending', 'approved'], true),
-                'close'   => $fulfils && $from === 'released',
-                'reopen'  => $fulfils && in_array($from, ['rejected', 'closed'], true),
+                'reopen'  => $fulfils && $from === 'rejected',
             };
             if (!$allowed) {
                 return response()->json(['success' => false, 'message' => 'This step is not available for this note.'], 403);
@@ -315,17 +313,14 @@ class ReleaseNoteController extends Controller
                 case 'release':
                     $changes += ['status' => 'released', 'released_at' => now(), 'released_by' => $user->id];
                     break;
-                case 'close':
-                    $changes += ['status' => 'closed'];
-                    break;
                 case 'reopen':
-                    $changes += ['status' => $from === 'closed' ? 'released' : 'pending'];
+                    $changes += ['status' => 'pending'];
                     break;
             }
             $note->update($changes);
 
             $kind = ['approve' => 'approved', 'reject' => 'rejected', 'release' => 'released',
-                     'close' => 'closed', 'reopen' => 'reopened'][$action];
+                     'reopen' => 'reopened'][$action];
             $this->log($note, $user, $kind, array_filter(['from' => $from, 'to' => $note->status, 'remark' => $remark]));
 
             DB::afterCommit(fn () => $this->notifyRequester($note, $user, $kind));
