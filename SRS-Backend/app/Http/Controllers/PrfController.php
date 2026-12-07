@@ -1036,7 +1036,8 @@ class PrfController extends Controller
                     "New PRF submitted — {$prf->prf_number}",
                     "A new PRF was submitted by {$prf->requester?->name}. It is currently waiting for Material Controller approval; your {$stage['label']} approval will become available when the previous stages are complete.",
                     ['prf_id' => $prf->id, 'path' => "/purchase-request/{$prf->id}"],
-                    true
+                    // Desktop pop-up for Procurement only; EHS and the depot see it in the bell
+                    $stageStatus === 'pending_procurement'
                 );
             }
         }

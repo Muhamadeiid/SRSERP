@@ -373,7 +373,7 @@ class CalendarEventController extends Controller
                 $label,
                 $body,
                 ['calendar_event_id' => $event->id, 'participant_role' => $role, 'path' => $this->eventLink($event)],
-                in_array($type, ['task', 'interview'], true),
+                true,
                 $this->notificationOptions(
                     $event,
                     $actor,

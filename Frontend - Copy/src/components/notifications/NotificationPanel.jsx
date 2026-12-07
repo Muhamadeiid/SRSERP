@@ -5,6 +5,7 @@ import {
   Clock3, FileText, Settings, ShieldAlert, Trash2, UserRoundCheck, X,
 } from 'lucide-react'
 import UserAvatar from '../profile/UserAvatar'
+import DesktopNotificationsToggle from './DesktopNotificationsToggle'
 import {
   dismissNotification,
   fetchNotifications,
@@ -153,6 +154,8 @@ export default function NotificationPanel({ onClose }) {
           <button type="button" onClick={onClose} aria-label="Close notifications"><X /></button>
         </div>
       </header>
+
+      <DesktopNotificationsToggle />
 
       <nav className="notification-panel__tabs" aria-label="Notification filters">
         {TABS.map(([value, label]) => (
