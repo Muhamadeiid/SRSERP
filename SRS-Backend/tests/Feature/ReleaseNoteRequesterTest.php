@@ -81,6 +81,7 @@ class ReleaseNoteRequesterTest extends TestCase
     public function test_engineer_then_material_controller_then_store(): void
     {
         $controller = $this->user('material_controller');
+        $store = $this->user('store_staff');
         $engineer = $this->user('staff');
         Sanctum::actingAs($engineer);
         $id = $this->postJson('/api/release-notes', ['items' => [['item_name' => 'O-ring', 'qty_requested' => 1]]])
@@ -89,8 +90,8 @@ class ReleaseNoteRequesterTest extends TestCase
         // The Material Controller is told there is a note to approve
         $this->assertTrue(Notification::where('user_id', $controller->id)->where('type', 'release_note_pending')->exists());
 
-        // The store cannot approve, only issue
-        $store = $this->user('store_staff');
+        // The store hears about it too, and cannot approve, only issue
+        $this->assertTrue(Notification::where('user_id', $store->id)->where('type', 'release_note_new')->exists());
         Sanctum::actingAs($store);
         $this->postJson("/api/release-notes/{$id}/action", ['action' => 'approve'])->assertForbidden();
 
@@ -98,6 +99,7 @@ class ReleaseNoteRequesterTest extends TestCase
         $this->postJson("/api/release-notes/{$id}/action", ['action' => 'approve'])
             ->assertOk()->assertJsonPath('data.status', 'approved')
             ->assertJsonPath('data.inventory_specialist_name', $controller->name);
+        $this->assertTrue(Notification::where('user_id', $store->id)->where('type', 'release_note_to_issue')->exists());
 
         Sanctum::actingAs($store);
         $this->postJson("/api/release-notes/{$id}/action", ['action' => 'release'])

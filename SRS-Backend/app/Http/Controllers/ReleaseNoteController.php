@@ -178,6 +178,7 @@ class ReleaseNoteController extends Controller
             $note->load(self::RELATIONS);
 
             DB::afterCommit(fn () => $this->notifyApprovers($note, $user));
+            DB::afterCommit(fn () => $this->notifyStore($note, $user, 'new'));
 
             return response()->json([
                 'success'     => true,
@@ -324,6 +325,9 @@ class ReleaseNoteController extends Controller
             $this->log($note, $user, $kind, array_filter(['from' => $from, 'to' => $note->status, 'remark' => $remark]));
 
             DB::afterCommit(fn () => $this->notifyRequester($note, $user, $kind));
+            if ($kind === 'approved' && $note->status === 'approved') {
+                DB::afterCommit(fn () => $this->notifyStore($note, $user, 'approved'));
+            }
 
             $note->load(self::RELATIONS);
 
@@ -649,6 +653,31 @@ class ReleaseNoteController extends Controller
                     'release_note_pending',
                     "Release Note to approve — {$note->prn_number}",
                     "{$actor->name} raised a release note with " . $note->items()->count() . ' item(s).',
+                    ['release_note_id' => $note->id, 'path' => '/release-notes'],
+                    true
+                );
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * The store team hears about a new note (they may issue before approval)
+     * and again once the Material Controller approves it.
+     */
+    private function notifyStore(ReleaseNote $note, $actor, string $kind): void
+    {
+        try {
+            [$type, $title, $body] = $kind === 'approved'
+                ? ['release_note_to_issue', "Release Note approved — ready to issue — {$note->prn_number}",
+                   "{$actor->name} approved the release note. The parts can be issued."]
+                : ['release_note_new', "New Release Note — {$note->prn_number}",
+                   "{$actor->name} raised a release note with " . $note->items()->count() . ' item(s).'];
+            $ids = User::where('role', 'store_staff')->where('is_active', true)->pluck('id');
+            foreach ($ids->reject(fn ($id) => (int) $id === (int) $actor->id) as $id) {
+                Notification::notifyUser(
+                    (int) $id, $type, $title, $body,
                     ['release_note_id' => $note->id, 'path' => '/release-notes'],
                     true
                 );
