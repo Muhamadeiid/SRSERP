@@ -414,6 +414,12 @@ class PurchaseOrderController extends Controller
         });
     }
 
+    private function fromItemQuotation(PurchaseOrder $po): bool
+    {
+        return $po->selected_quotation_id
+            && \App\Models\ProcurementQuotationItem::where('quotation_id', $po->selected_quotation_id)->exists();
+    }
+
     private function calculateAdditiveWithholdingTax(array $items): float
     {
         $subtotal = collect($items)->sum(function (array $item): float {
@@ -454,9 +460,11 @@ class PurchaseOrderController extends Controller
             )) {
                 return response()->json(['message' => 'Direct orders are limited to urgent stationary, office supplies, or transportation'], 422);
             }
+        } elseif (!$this->fromItemQuotation($po) && ProcurementSopPolicy::distinctSupplierCount($quotes) < 3) {
+            // The older whole-PRF flow still needs 3 suppliers; a PO made from an
+            // item quotation (trial) does not (decision of 2026-12-09).
+            return response()->json(['message' => 'Quotations from at least 3 different approved suppliers are required'], 422);
         }
-        // The 3-supplier comparison is no longer enforced: Procurement records
-        // the quotation it chose (decision of 2026-12-09).
         $selected = $quotes->firstWhere('id', $po->selected_quotation_id);
         if (!$po->direct_order && !$po->sole_supplier) {
             if (!$selected) {

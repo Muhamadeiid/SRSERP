@@ -20,7 +20,7 @@ class PrfItemQuotationTest extends TestCase
         [$prf, $items] = $this->prfWithItems(3);
         $supplierA = $this->supplier();
         $supplierB = $this->supplier();
-        Sanctum::actingAs($this->user('procurement'));
+        Sanctum::actingAs($this->user('admin'));
 
         // First quotation: items 1 and 2 only.
         $q1 = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
@@ -72,7 +72,7 @@ class PrfItemQuotationTest extends TestCase
         $this->postJson('/api/procurement/pos', $wrong)->assertStatus(422);
 
         // A quotation with a PO cannot be removed.
-        Sanctum::actingAs($this->user('procurement'));
+        Sanctum::actingAs($this->user('admin'));
         $this->deleteJson("/api/procurement/prfs/{$prf->id}/quotations/{$q1['id']}")->assertStatus(422);
 
         // The control log has one row per PO.
@@ -83,7 +83,7 @@ class PrfItemQuotationTest extends TestCase
     public function test_removing_a_quotation_reopens_a_completed_prf(): void
     {
         [$prf, $items] = $this->prfWithItems(1);
-        Sanctum::actingAs($this->user('procurement'));
+        Sanctum::actingAs($this->user('admin'));
 
         $q = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
             'supplier_id' => $this->supplier()->id,
@@ -105,12 +105,45 @@ class PrfItemQuotationTest extends TestCase
             'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
         ];
 
-        Sanctum::actingAs($this->user('procurement'));
+        Sanctum::actingAs($this->user('admin'));
         $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", $payload)->assertStatus(422);
 
         $prf->update(['status' => 'approved']);
         Sanctum::actingAs($this->user('staff'));
         $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", $payload)->assertForbidden();
+    }
+
+    public function test_item_quotations_are_only_for_roles_with_the_trial_permission(): void
+    {
+        [$prf, $items] = $this->prfWithItems(2);
+        $supplier = $this->supplier();
+        Sanctum::actingAs($this->user('procurement'));
+
+        // Procurement (no permission yet) cannot add an item quotation...
+        $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $supplier->id,
+            'received_date' => now()->toDateString(),
+            'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
+        ])->assertForbidden();
+
+        // ...but keeps the older whole-PRF quotation.
+        $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $supplier->id,
+            'price_before_vat' => 1000,
+            'technical_compliant' => true,
+            'ehs_compliant' => true,
+            'selected' => true,
+        ])->assertCreated()->assertJsonPath('data.price_before_vat', 1000);
+        $this->assertSame('approved', $prf->fresh()->status);
+
+        // Granting the permission from the matrix opens it for Procurement.
+        \Illuminate\Support\Facades\DB::table('role_permissions')->insert(['role' => 'procurement', 'permission_key' => 'procurement.item_quotations', 'created_at' => now(), 'updated_at' => now()]);
+        Sanctum::actingAs($this->user('procurement'));
+        $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $supplier->id,
+            'received_date' => now()->toDateString(),
+            'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
+        ])->assertCreated();
     }
 
     private function poPayload(Prf $prf, array $quote): array

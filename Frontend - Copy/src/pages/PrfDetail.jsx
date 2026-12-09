@@ -12,6 +12,7 @@ import {
 } from '../services/prfService'
 import { getQuotations, getSuppliers } from '../services/procurementRegistryService'
 import QuotationsPanel from '../components/procurement/QuotationsPanel'
+import LegacyQuotationsPanel from '../components/procurement/LegacyQuotationsPanel'
 
 const fmtShort   = d => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 const fmtFullDay = d => d ? new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '—'
@@ -76,10 +77,10 @@ export default function PrfDetail() {
   const quotedItemCount  = new Set(quotations.flatMap(q => (q.items ?? []).map(i => Number(i.prf_item_id)))).size
   const allItemsQuoted   = hasItemQuotes && quotedItemCount >= (prf?.items?.length ?? 0)
   const hasLinkedPO      = !!prf?.purchase_order && !hasItemQuotes
-  const canManageQuotes  = ['procurement', 'purchasing', 'admin'].includes(user?.role)
   const requesterCanModify = String(prf?.requested_by) === String(user?.id)
     && prf?.status === 'pending_material' && (prf?.approvals ?? []).length === 0
   const permissions = Array.isArray(user?.permissions) ? user.permissions : []
+  const canItemQuote = ['procurement', 'purchasing', 'admin'].includes(user?.role) && permissions.includes('procurement.item_quotations')
   const stageCanModify = user?.role === 'admin'
     ? ['pending_material', 'pending_procurement', 'pending_ehs', 'pending_depot'].includes(prf?.status)
     : (prf?.status === 'pending_material' && permissions.includes('prf.approve_material'))
@@ -468,9 +469,14 @@ export default function PrfDetail() {
         </div>
       </div>
 
-      {isProcurementUser && (
+      {/* Item quotations are on trial for roles with the permission (Super
+          Admin for now); everyone else keeps the whole-PRF comparison. */}
+      {isProcurementUser && (canItemQuote || hasItemQuotes) && (
         <QuotationsPanel prf={prf} quotations={quotations} suppliers={suppliers}
-          canManage={canManageQuotes} canCreatePO={user?.role === 'admin'} onChanged={load} />
+          canManage={canItemQuote} canCreatePO={user?.role === 'admin'} onChanged={load} />
+      )}
+      {isProcurementUser && !canItemQuote && !hasItemQuotes && (
+        <LegacyQuotationsPanel prfId={id} quotations={quotations} suppliers={suppliers} onChanged={load} />
       )}
 
       {/* Items table */}

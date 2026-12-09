@@ -31,6 +31,11 @@ class ProcurementRegistryController extends Controller
             || $user->hasPermission('procurement.access'));
     }
 
+    private function canItemQuote(): bool
+    {
+        return (bool) auth()->user()?->hasPermission('procurement.item_quotations');
+    }
+
     private function canManage(): bool
     {
         $user = auth()->user();
@@ -182,6 +187,12 @@ class ProcurementRegistryController extends Controller
     public function storeQuotation(Request $request, Prf $prf): JsonResponse
     {
         if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can record quotations'], 403);
+        // Item quotations are on trial for the roles granted the permission;
+        // everyone else keeps the older whole-PRF quotation.
+        if (!$request->has('items')) return $this->storeWholeQuotation($request, $prf);
+        if (!$this->canItemQuote()) {
+            return response()->json(['message' => 'Item quotations are not enabled for your role yet'], 403);
+        }
         $data = $request->validate([
             'supplier_id' => 'required|exists:procurement_suppliers,id',
             'supplier_address' => 'nullable|string|max:1000',
@@ -257,11 +268,45 @@ class ProcurementRegistryController extends Controller
         });
     }
 
+    private function storeWholeQuotation(Request $request, Prf $prf): JsonResponse
+    {
+        if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can record quotations'], 403);
+        $data = $request->validate([
+            'supplier_id' => 'required|exists:procurement_suppliers,id', 'reference' => 'nullable|string|max:100',
+            'requested_date' => 'nullable|date', 'received_date' => 'nullable|date', 'expiry_date' => 'nullable|date', 'incoterm' => 'nullable|string|max:255',
+            'lead_time_days' => 'nullable|integer|min:0', 'price_before_vat' => 'required|numeric|min:0',
+            'available_quantity' => 'nullable|numeric|min:0', 'minimum_order_quantity' => 'nullable|numeric|min:0',
+            'vat' => 'nullable|numeric|min:0', 'technical_compliant' => 'required|boolean',
+            'ehs_compliant' => 'required|boolean', 'selected' => 'nullable|boolean', 'notes' => 'nullable|string|max:2000',
+            'supporting_documents' => 'nullable|string|max:5000',
+        ]);
+        $supplier = ProcurementSupplier::findOrFail($data['supplier_id']);
+        if ($supplier->status !== 'approved') {
+            return response()->json(['message' => 'Only approved vendors can be quoted'], 422);
+        }
+        if (!empty($data['selected'])) {
+            if (!$data['technical_compliant'] || !$data['ehs_compliant']) {
+                return response()->json(['message' => 'A non-compliant quotation cannot be selected'], 422);
+            }
+            if (!empty($data['expiry_date']) && $data['expiry_date'] < now()->toDateString()) {
+                return response()->json(['message' => 'An expired quotation cannot be selected'], 422);
+            }
+        }
+        return DB::transaction(function () use ($data, $prf) {
+            if (!empty($data['selected'])) ProcurementQuotation::where('prf_id', $prf->id)->update(['selected' => false]);
+            $quote = ProcurementQuotation::create($data + ['prf_id' => $prf->id, 'created_by' => auth()->id()]);
+            return response()->json(['success' => true, 'data' => $quote->load('supplier')], 201);
+        });
+    }
+
     /** Remove a quotation entered by mistake, as long as no PO was made from it. */
     public function destroyQuotation(Prf $prf, ProcurementQuotation $quotation): JsonResponse
     {
-        if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can remove quotations'], 403);
+        if (!$this->canManage() || !$this->canItemQuote()) return response()->json(['message' => 'Only Procurement can remove quotations'], 403);
         if ((int) $quotation->prf_id !== (int) $prf->id) abort(404);
+        if (!$quotation->items()->exists()) {
+            return response()->json(['message' => 'Only item quotations can be removed'], 422);
+        }
 
         return DB::transaction(function () use ($prf, $quotation) {
             $prf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
@@ -271,9 +316,8 @@ class ProcurementRegistryController extends Controller
             if ($quotation->purchaseOrders()->where('status', '!=', 'cancelled')->exists()) {
                 return response()->json(['message' => 'A PO was made from this quotation, so it cannot be removed'], 422);
             }
-            $hadItems = $quotation->items()->exists();
             $quotation->delete();
-            $this->syncQuotedCompletion($prf, $hadItems);
+            $this->syncQuotedCompletion($prf, true);
             return response()->json(['success' => true, 'prf_status' => $prf->fresh()->status]);
         });
     }
