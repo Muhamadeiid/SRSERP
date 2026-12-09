@@ -213,7 +213,6 @@ export default function OperationsDashboardView({
           }}
           stats={[
             { label: 'Employees', value: totalEmployees },
-            { label: 'Present',   value: presentToday, tone: 'green' },
             { label: 'On leave',  value: onLeaveToday, tone: 'amber' },
             { label: 'Absent',    value: absentToday,  tone: 'red' },
           ]}
