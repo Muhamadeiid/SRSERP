@@ -6,32 +6,11 @@ import {
 } from 'lucide-react'
 import { saveAs } from 'file-saver'
 import { getPrfs, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
+import { ageLabel, initials, STATUS_DOT, isPending } from '../components/procurement/prfListUi'
 
 const fmtShort = (d) =>
   d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 
-// "3 days ago" style age, shown under the date.
-function ageLabel(d) {
-  if (!d) return ''
-  const days = Math.floor((Date.now() - new Date(d).getTime()) / 86400000)
-  if (!Number.isFinite(days) || days < 0) return ''
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  if (days < 30) return `${days} days ago`
-  const months = Math.floor(days / 30)
-  return months === 1 ? '1 month ago' : `${months} months ago`
-}
-
-const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('') || '?'
-
-// Status dot colours, matching PRF_STATUS_STYLES.
-const STATUS_DOT = {
-  pending_material: 'bg-indigo-500', pending_procurement: 'bg-amber-500', pending_ehs: 'bg-blue-500',
-  pending_depot: 'bg-purple-500', approved: 'bg-green-500', completed: 'bg-teal-600', closed: 'bg-slate-500',
-  rescheduled: 'bg-amber-600', rejected: 'bg-red-500', cancelled: 'bg-neutral-400', draft: 'bg-neutral-400',
-}
-
-const isPending = (p) => String(p.status || '').startsWith('pending')
 
 // Tracking sort key — numeric runs padded so PRF-EG1-2026-0009 < PRF-EG1-2026-0010
 function trackingKey(s) {
