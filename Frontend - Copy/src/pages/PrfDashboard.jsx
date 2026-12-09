@@ -276,7 +276,7 @@ export default function PrfDashboard() {
           <div className="mt-4 flex flex-wrap items-center gap-4 text-[11px] font-semibold text-neutral-500">
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-primary" /> Approved</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-teal-600" /> Completed</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-600" /> Closed</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-violet-600" /> Closed</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-500" /> Pending</span>
           </div>
           <div className="mt-3 h-64">
@@ -293,8 +293,8 @@ export default function PrfDashboard() {
                       <stop offset="100%" stopColor="#0D9488" stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="prfClosed" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#475569" stopOpacity={0.22} />
-                      <stop offset="100%" stopColor="#475569" stopOpacity={0} />
+                      <stop offset="0%" stopColor="#7C3AED" stopOpacity={0.22} />
+                      <stop offset="100%" stopColor="#7C3AED" stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="prfPending" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#F59E0B" stopOpacity={0.20} />
@@ -313,7 +313,7 @@ export default function PrfDashboard() {
                   <Area type="monotone" dataKey="pending" name="Pending" stroke="#F59E0B" strokeWidth={2} fill="url(#prfPending)" activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} />
                   <Area type="monotone" dataKey="approved" name="Approved" stroke="#004A77" strokeWidth={2.4} fill="url(#prfApproved)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
                   <Area type="monotone" dataKey="completed" name="Completed" stroke="#0D9488" strokeWidth={2.4} fill="url(#prfCompleted)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
-                  <Area type="monotone" dataKey="closed" name="Closed" stroke="#475569" strokeWidth={2.4} fill="url(#prfClosed)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
+                  <Area type="monotone" dataKey="closed" name="Closed" stroke="#7C3AED" strokeWidth={2.4} fill="url(#prfClosed)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
