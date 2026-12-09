@@ -74,7 +74,7 @@
 .operations-module-trend { height: 34px; margin: 16px -22px 0; }
 .operations-module-rule { display: block; height: 1px; margin-top: 17px; background: linear-gradient(90deg, color-mix(in srgb, var(--module-accent) 22%, transparent), transparent); }
 
-.operations-module-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 18px; padding-top: 15px; border-top: 1px solid #f0f4f6; }
+.operations-module-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 18px; padding-top: 15px; border-top: 1px solid #f0f4f6; }
 .operations-module-stats dt { font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #93a5b0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .operations-module-stats dd { margin: 5px 0 0; font-size: 17px; font-weight: 700; letter-spacing: -.02em; color: #2c4a5c; font-variant-numeric: tabular-nums; }
 .operations-skeleton-number { display: inline-block; width: 74px; height: 38px; border-radius: 8px; background: #eef3f6; }
@@ -148,7 +148,7 @@
 
 /* A single scorecard surface: departments read as comparable rows, not tiles. */
 .operations-departments-grid { display: flex; flex-direction: column; gap: 0; background: #fff; border: 1px solid #e0e8ed; border-radius: 14px; overflow: hidden; }
-.operations-departments-grid .operations-module { display: grid; grid-template-columns: minmax(190px, 1.2fr) minmax(150px, 1fr) minmax(90px, .6fr) minmax(260px, 1.7fr); align-items: center; gap: 24px; padding: 22px 24px; border: 0; border-radius: 0; box-shadow: none; animation: none; height: auto; }
+.operations-departments-grid .operations-module { display: grid; grid-template-columns: minmax(190px, 1.2fr) minmax(150px, 1fr) minmax(90px, .6fr) minmax(320px, 2fr); align-items: center; gap: 24px; padding: 22px 24px; border: 0; border-radius: 0; box-shadow: none; animation: none; height: auto; }
 .operations-departments-grid .operations-module + .operations-module { border-top: 1px solid #eaf0f3; }
 .operations-departments-grid .operations-module::before { display: none; }
 .operations-departments-grid .operations-module:hover { transform: none; box-shadow: none; background: #f8fbfc; }

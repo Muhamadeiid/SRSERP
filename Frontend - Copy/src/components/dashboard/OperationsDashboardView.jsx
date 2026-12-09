@@ -57,6 +57,10 @@ export default function OperationsDashboardView({
     () => procurementRequests.filter(item => item.status === 'approved').length,
     [procurementRequests]
   )
+  const prfCompleted = useMemo(
+    () => procurementRequests.filter(item => item.status === 'completed').length,
+    [procurementRequests]
+  )
   const prfRejected = useMemo(
     () => procurementRequests.filter(item => item.status === 'rejected').length,
     [procurementRequests]
@@ -209,6 +213,7 @@ export default function OperationsDashboardView({
           }}
           stats={[
             { label: 'Employees', value: totalEmployees },
+            { label: 'Present',   value: presentToday, tone: 'green' },
             { label: 'On leave',  value: onLeaveToday, tone: 'amber' },
             { label: 'Absent',    value: absentToday,  tone: 'red' },
           ]}
@@ -231,6 +236,7 @@ export default function OperationsDashboardView({
           stats={[
             { label: 'Total PRFs', value: procurementRequests.length },
             { label: 'Approved',   value: prfApproved, tone: 'green' },
+            { label: 'Completed',  value: prfCompleted, tone: 'green' },
             { label: 'Rejected',   value: prfRejected, tone: 'red' },
           ]}
         />}

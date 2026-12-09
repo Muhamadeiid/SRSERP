@@ -21,7 +21,7 @@ import Sparkline from './Sparkline'
  *   href                  — where the card navigates
  *   accent                — people | procurement | maintenance | materials
  *   hero                  — { label, value, delta?, spark?, tone? } the headline
- *   stats                 — up to three { label, value, tone? } supporting figures
+ *   stats                 — up to four { label, value, tone? } supporting figures
  *   loading               — swaps numbers for skeletons
  */
 export default function ModuleCard({
@@ -74,7 +74,7 @@ export default function ModuleCard({
 
       {stats.length > 0 && (
         <dl className="operations-module-stats">
-          {stats.slice(0, 3).map(stat => (
+          {stats.slice(0, 4).map(stat => (
             <div key={stat.label}>
               <dt>{stat.label}</dt>
               <dd className={HERO_TONES[stat.tone] || ''}>
