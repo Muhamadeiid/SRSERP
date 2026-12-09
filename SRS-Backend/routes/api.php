@@ -224,6 +224,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::post('/suppliers/{supplier}/evaluations', [ProcurementRegistryController::class, 'evaluateSupplier']);
         Route::get('/prfs/{prf}/quotations', [ProcurementRegistryController::class, 'quotations']);
         Route::post('/prfs/{prf}/quotations', [ProcurementRegistryController::class, 'storeQuotation']);
+        Route::delete('/prfs/{prf}/quotations/{quotation}', [ProcurementRegistryController::class, 'destroyQuotation']);
         Route::get('/budgets', [ProcurementRegistryController::class, 'budgets']);
         Route::post('/budgets', [ProcurementRegistryController::class, 'storeBudget']);
         Route::post('/budgets/{budget}/decision', [ProcurementRegistryController::class, 'approveBudget']);

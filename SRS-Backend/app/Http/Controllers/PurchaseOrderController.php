@@ -114,25 +114,46 @@ class PurchaseOrderController extends Controller
         $data = $v->validated();
         $prf  = Prf::findOrFail($data['prf_id']);
 
+        $quote = null;
         if (!empty($data['selected_quotation_id'])) {
-            $validQuote = ProcurementQuotation::whereKey($data['selected_quotation_id'])
-                ->where('prf_id', $prf->id)->exists();
-            if (!$validQuote) {
+            $quote = ProcurementQuotation::with('items')->whereKey($data['selected_quotation_id'])
+                ->where('prf_id', $prf->id)->first();
+            if (!$quote) {
                 return response()->json(['success' => false, 'message' => 'Selected quotation does not belong to this PRF'], 422);
             }
         }
+        // An item-level quotation becomes its own PO, holding only its items.
+        $itemQuote = $quote && $quote->items->isNotEmpty();
+        if ($itemQuote) {
+            $allowed = $quote->items->pluck('prf_item_id')->map(fn ($id) => (int) $id)->all();
+            foreach ($data['items'] as $row) {
+                if (!empty($row['prf_item_id']) && !in_array((int) $row['prf_item_id'], $allowed, true)) {
+                    return response()->json(['success' => false, 'message' => 'This PO can only hold the items of its quotation'], 422);
+                }
+            }
+        }
 
-        return DB::transaction(function () use ($data, $prf) {
+        return DB::transaction(function () use ($data, $prf, $quote, $itemQuote) {
             $prf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
 
-            if ($prf->status !== 'approved') {
+            // The PRF completes itself once every item is quoted, so the POs of
+            // a split PRF can still be made while it is Completed.
+            $allowedStatuses = $itemQuote ? ['approved', 'completed'] : ['approved'];
+            if (!in_array($prf->status, $allowedStatuses, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'A PO can only be created for a fully approved PRF',
                 ], 422);
             }
 
-            if ($prf->purchaseOrder()->exists()) {
+            if ($itemQuote) {
+                if ($quote->purchaseOrders()->where('status', '!=', 'cancelled')->exists()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'A Purchase Order already exists for this quotation',
+                    ], 422);
+                }
+            } elseif ($prf->purchaseOrder()->exists()) {
                 return response()->json([
                     'success' => false,
                     'message' => 'A Purchase Order already exists for this PRF',
@@ -262,6 +283,16 @@ class PurchaseOrderController extends Controller
         if (!in_array($po->approval_status, ['draft', 'rejected'], true)
             && array_intersect(array_keys($data), $commercialFields)) {
             return response()->json(['message' => 'Approved PO commercial data is locked; cancel and create a new cycle to change it'], 422);
+        }
+        // A PO made from an item-level quotation stays tied to that quotation.
+        if (array_key_exists('selected_quotation_id', $data)
+            && (int) ($data['selected_quotation_id'] ?? 0) !== (int) $po->selected_quotation_id) {
+            $current = $po->selected_quotation_id ? ProcurementQuotation::withCount('items')->find($po->selected_quotation_id) : null;
+            $next = !empty($data['selected_quotation_id']) ? ProcurementQuotation::withCount('items')->find($data['selected_quotation_id']) : null;
+            if (($current && $current->items_count > 0) || ($next && $next->items_count > 0)
+                || ($next && (int) $next->prf_id !== (int) $po->prf_id)) {
+                return response()->json(['message' => 'The quotation of this PO cannot be changed'], 422);
+            }
         }
 
         if (isset($data['status']) && $data['status'] !== $po->status) {
@@ -423,9 +454,9 @@ class PurchaseOrderController extends Controller
             )) {
                 return response()->json(['message' => 'Direct orders are limited to urgent stationary, office supplies, or transportation'], 422);
             }
-        } elseif (ProcurementSopPolicy::distinctSupplierCount($quotes) < 3) {
-            return response()->json(['message' => 'Quotations from at least 3 different approved suppliers are required'], 422);
         }
+        // The 3-supplier comparison is no longer enforced: Procurement records
+        // the quotation it chose (decision of 2026-12-09).
         $selected = $quotes->firstWhere('id', $po->selected_quotation_id);
         if (!$po->direct_order && !$po->sole_supplier) {
             if (!$selected) {

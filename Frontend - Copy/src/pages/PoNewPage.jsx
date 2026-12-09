@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { Loader2, Trash2, Plus, CheckCircle, X, ArrowLeft, FileText } from 'lucide-react'
 import { getPrf } from '../services/prfService'
 import { createPo } from '../services/poService'
@@ -11,6 +11,8 @@ const fmt   = (n) => (n == null ? '—' : Number(n).toLocaleString('en-EG', { mi
 
 export default function PoNewPage() {
   const { prfId } = useParams()
+  const [searchParams] = useSearchParams()
+  const quoteId   = searchParams.get('quote')
   const navigate  = useNavigate()
 
   const [prf,       setPrf]       = useState(null)
@@ -50,9 +52,34 @@ export default function PoNewPage() {
     try {
       const [res, quoteRes, budgetRes] = await Promise.all([getPrf(prfId), getQuotations(prfId), getBudgets()])
       const data = res?.data
-      setQuotations(quoteRes?.data ?? [])
+      // Item-level quotations open this page with ?quote=; the selector below is for older whole-PRF quotations.
+      const wholeQuotes = (quoteRes?.data ?? []).filter(q => !(q.items ?? []).length)
+      setQuotations(wholeQuotes)
       setBudgets((budgetRes?.data ?? []).filter(b => b.status === 'approved'))
       setPrf(data)
+      // PO for one item-level quotation: only its items, with its prices.
+      const quote = quoteId ? (quoteRes?.data ?? []).find(q => String(q.id) === String(quoteId)) : null
+      if (quoteId && !quote) throw new Error('Quotation not found for this PRF')
+      if (quote && (quote.items ?? []).length > 0) {
+        setForm(f => ({
+          ...f,
+          category: (data?.material_category ?? []).join(', '),
+          items: quote.items.map(it => ({
+            prf_item_id:      it.prf_item_id,
+            item_description: it.description,
+            stock:            '',
+            average_con:      '',
+            qty:              it.qty,
+            unit:             it.unit ?? 'pcs',
+            unit_price:       it.unit_price,
+            remark:           '',
+          })),
+          selected_quotation_id: quote.id,
+          vendor: quote.supplier?.company_name || f.vendor,
+          delivery_period: quote.delivery_time || f.delivery_period,
+        }))
+        return
+      }
       setForm(f => ({
         ...f,
         category: (data?.material_category ?? []).join(', '),
@@ -66,15 +93,15 @@ export default function PoNewPage() {
           unit_price:       '',
           remark:           '',
         })),
-        selected_quotation_id: (quoteRes?.data ?? []).find(q => q.selected)?.id || '',
-        vendor: (quoteRes?.data ?? []).find(q => q.selected)?.supplier?.company_name || f.vendor,
+        selected_quotation_id: wholeQuotes.find(q => q.selected)?.id || '',
+        vendor: wholeQuotes.find(q => q.selected)?.supplier?.company_name || f.vendor,
       }))
     } catch (e) {
       setErr(e.message || 'Failed to load PRF')
     } finally {
       setLoadingPrf(false)
     }
-  }, [prfId])
+  }, [prfId, quoteId])
 
   useEffect(() => { loadPrf() }, [loadPrf])
 
@@ -227,7 +254,12 @@ export default function PoNewPage() {
           </div>
           <div className="border-t border-neutral-100 px-5 py-4 space-y-3">
             <div className="flex flex-wrap items-end gap-3">
-              {!form.direct_order && !form.sole_supplier && (
+              {quoteId && (
+                <p className="flex-1 min-w-[240px] text-xs text-secondary-700 bg-neutral-50 border border-neutral-200 rounded-lg px-3 py-2.5">
+                  From quotation: <span className="font-bold">{form.vendor || '—'}</span> — {form.items.length} item{form.items.length === 1 ? '' : 's'}
+                </p>
+              )}
+              {!quoteId && !form.direct_order && !form.sole_supplier && (
                 <label className="flex-1 min-w-[240px] text-[10px] font-bold text-neutral-400 uppercase tracking-wider">Selected Quotation
                   <select required value={form.selected_quotation_id} onChange={e => { const q=quotations.find(x=>String(x.id)===e.target.value); setForm(f=>({...f,selected_quotation_id:e.target.value,vendor:q?.supplier?.company_name || f.vendor})) }} className={INPUT + ' mt-1.5'}>
                     <option value="">Select approved quotation</option>
@@ -235,10 +267,9 @@ export default function PoNewPage() {
                   </select>
                 </label>
               )}
-              <label className="flex items-center gap-2 px-3 py-2.5 border rounded-lg text-xs font-bold"><input type="checkbox" checked={form.sole_supplier} onChange={e=>setForm(f=>({...f,sole_supplier:e.target.checked,direct_order:e.target.checked?false:f.direct_order,selected_quotation_id:e.target.checked?'':f.selected_quotation_id}))} /> Sole Supplier</label>
-              <label className="flex items-center gap-2 px-3 py-2.5 border rounded-lg text-xs font-bold"><input type="checkbox" checked={form.direct_order} onChange={e=>setForm(f=>({...f,direct_order:e.target.checked,sole_supplier:e.target.checked?false:f.sole_supplier,selected_quotation_id:e.target.checked?'':f.selected_quotation_id}))} /> Urgent Direct Order</label>
+              {!quoteId && <label className="flex items-center gap-2 px-3 py-2.5 border rounded-lg text-xs font-bold"><input type="checkbox" checked={form.sole_supplier} onChange={e=>setForm(f=>({...f,sole_supplier:e.target.checked,direct_order:e.target.checked?false:f.direct_order,selected_quotation_id:e.target.checked?'':f.selected_quotation_id}))} /> Sole Supplier</label>}
+              {!quoteId && <label className="flex items-center gap-2 px-3 py-2.5 border rounded-lg text-xs font-bold"><input type="checkbox" checked={form.direct_order} onChange={e=>setForm(f=>({...f,direct_order:e.target.checked,sole_supplier:e.target.checked?false:f.sole_supplier,selected_quotation_id:e.target.checked?'':f.selected_quotation_id}))} /> Urgent Direct Order</label>}
             </div>
-            {!form.sole_supplier && !form.direct_order && new Set(quotations.map(q=>q.supplier_id).filter(Boolean)).size < 3 && <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">The SOP requires quotations from 3 different approved suppliers. Recorded now: {new Set(quotations.map(q=>q.supplier_id).filter(Boolean)).size} supplier(s).</p>}
             {form.sole_supplier && <textarea required value={form.sole_supplier_justification} onChange={e=>set('sole_supplier_justification',e.target.value)} placeholder="Sole supplier justification and market price benchmark" className={INPUT + ' resize-none'} rows={2} />}
             {form.direct_order && <div className={`grid gap-3 ${budgets.length > 0 ? 'sm:grid-cols-2' : ''}`}>{budgets.length > 0 && <select required value={form.budget_plan_id} onChange={e=>set('budget_plan_id',e.target.value)} className={INPUT}><option value="">Select approved monthly budget</option>{budgets.map(b=><option key={b.id} value={b.id}>{String(b.month).padStart(2,'0')}/{b.year} — EGP {fmt(b.grand_total)}</option>)}</select>}<textarea required value={form.direct_order_reason} onChange={e=>set('direct_order_reason',e.target.value)} placeholder="Urgency justification" className={INPUT + ' resize-none'} rows={2} /></div>}
           </div>

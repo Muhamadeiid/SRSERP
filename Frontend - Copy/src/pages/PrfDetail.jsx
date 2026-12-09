@@ -3,14 +3,15 @@ import { useSelector } from 'react-redux'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   Loader2, X, Check, Printer, ArrowLeft, FileText, MessageSquare,
-  CheckCircle, XCircle, Clock, Plus, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck, PackageCheck, CalendarClock,
+  CheckCircle, XCircle, Clock, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck, PackageCheck, CalendarClock,
 } from 'lucide-react'
 import {
   getPrf, approvePrf, rejectPrf, reschedulePrf, updatePrfNumber, cancelPrf, deletePrf, completePrf, closePrf, reopenPrf,
   updatePrfEhsRequirements, PRF_COMPLETE_ROLES,
   PRF_STATUS_LABELS, PRF_STATUS_STYLES, MATERIAL_CATEGORIES, canActOnStage, cleanPrfNumber,
 } from '../services/prfService'
-import { createQuotation, getQuotations, getSuppliers } from '../services/procurementRegistryService'
+import { getQuotations, getSuppliers } from '../services/procurementRegistryService'
+import QuotationsPanel from '../components/procurement/QuotationsPanel'
 
 const fmtShort   = d => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 const fmtFullDay = d => d ? new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '—'
@@ -37,7 +38,6 @@ export default function PrfDetail() {
   const [rescheduleDate, setRescheduleDate] = useState(null) // suggested date while the Reschedule dialog is open
   const [quotations, setQuotations] = useState([])
   const [suppliers, setSuppliers] = useState([])
-  const [quoteForm, setQuoteForm] = useState(null)
   const [ehsEditor, setEhsEditor] = useState(null)
 
   // Inline PRF-number editor (procurement / admin only)
@@ -70,7 +70,13 @@ export default function PrfDetail() {
   const isProcurementUser = ['procurement', 'purchasing', 'depot_manager', 'admin'].includes(user?.role)
   const backPath         = ['admin', 'depot_manager', 'material_controller', 'procurement'].includes(user?.role) ? '/procurement' : '/purchase-requests'
   const canCreatePO      = isApproved && user?.role === 'admin'
-  const hasLinkedPO      = !!prf?.purchase_order
+  // A PRF split across item quotations gets one PO per quotation (shown in
+  // the Quotations panel); the single PO buttons are for the older flow.
+  const hasItemQuotes    = quotations.some(q => (q.items ?? []).length > 0)
+  const quotedItemCount  = new Set(quotations.flatMap(q => (q.items ?? []).map(i => Number(i.prf_item_id)))).size
+  const allItemsQuoted   = hasItemQuotes && quotedItemCount >= (prf?.items?.length ?? 0)
+  const hasLinkedPO      = !!prf?.purchase_order && !hasItemQuotes
+  const canManageQuotes  = ['procurement', 'purchasing', 'admin'].includes(user?.role)
   const requesterCanModify = String(prf?.requested_by) === String(user?.id)
     && prf?.status === 'pending_material' && (prf?.approvals ?? []).length === 0
   const permissions = Array.isArray(user?.permissions) ? user.permissions : []
@@ -223,22 +229,6 @@ export default function PrfDetail() {
     }
   }
 
-  const saveQuote = async e => {
-    e.preventDefault(); setBusy(true)
-    try {
-      await createQuotation(id, {
-        ...quoteForm,
-        supplier_id:Number(quoteForm.supplier_id),
-        lead_time_days:quoteForm.lead_time_days?Number(quoteForm.lead_time_days):null,
-        available_quantity:quoteForm.available_quantity?Number(quoteForm.available_quantity):null,
-        minimum_order_quantity:quoteForm.minimum_order_quantity?Number(quoteForm.minimum_order_quantity):null,
-        price_before_vat:Number(quoteForm.price_before_vat||0),
-        vat:Number(quoteForm.vat||0),
-      })
-      setQuoteForm(null); await load()
-    } catch (e2) { alert(e2.message) } finally { setBusy(false) }
-  }
-
   if (loading) {
     return (
       <div className="flex items-center justify-center py-32">
@@ -339,7 +329,7 @@ export default function PrfDetail() {
               <Printer className="w-3.5 h-3.5" /> Print (.docx)
             </button>
           )}
-          {canCreatePO && !hasLinkedPO && (
+          {canCreatePO && !hasLinkedPO && !hasItemQuotes && (
             <button onClick={() => navigate(`/purchase-order/new/${prf.id}`)}
               className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition-all">
               <FileText className="w-3.5 h-3.5" /> Create PO
@@ -351,7 +341,7 @@ export default function PrfDetail() {
               <FileText className="w-3.5 h-3.5" /> View PO
             </button>
           )}
-          {isApproved && canComplete && (
+          {isApproved && canComplete && (!hasItemQuotes || allItemsQuoted) && (
             <button onClick={() => changeCompletion('complete')} disabled={busy}
               className="flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-lg transition-all disabled:opacity-50">
               <BadgeCheck className="w-3.5 h-3.5" /> Mark as Complete
@@ -478,10 +468,10 @@ export default function PrfDetail() {
         </div>
       </div>
 
-      {isProcurementUser && <div className="bg-white rounded-2xl border border-neutral-100 overflow-hidden">
-        <div className="px-5 py-3 border-b bg-neutral-50 flex items-center justify-between"><div><p className="text-xs font-bold text-secondary-700">Quotation Comparison</p><p className="text-[10px] text-neutral-400">Minimum 3 different approved suppliers unless an exception is justified</p></div><button onClick={()=>setQuoteForm({supplier_id:'',reference:'',requested_date:new Date().toISOString().slice(0,10),received_date:new Date().toISOString().slice(0,10),expiry_date:'',incoterm:'',lead_time_days:'',available_quantity:'',minimum_order_quantity:'',price_before_vat:'',vat:'',technical_compliant:true,ehs_compliant:true,selected:quotations.length===0,notes:'',supporting_documents:''})} className="flex items-center gap-1 px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-bold"><Plus className="w-3.5 h-3.5"/>Add Quote</button></div>
-        <div className="overflow-x-auto"><table className="w-full text-xs min-w-[900px]"><thead className="bg-neutral-50"><tr>{['Supplier','Reference','Requested','Received','Response','Expiry','Incoterm','Lead Time','Before VAT','VAT','Technical','EHS','Selected'].map(h=><th key={h} className="px-3 py-2 text-left text-[10px] text-neutral-400 uppercase">{h}</th>)}</tr></thead><tbody className="divide-y">{quotations.map(q=>{const responseDays=q.requested_date&&q.received_date?Math.ceil((new Date(q.received_date)-new Date(q.requested_date))/86400000):null;return <tr key={q.id}><td className="px-3 py-2 font-bold">{q.supplier?.company_name}</td><td className="px-3 py-2">{q.reference||'—'}</td><td className="px-3 py-2">{fmtShort(q.requested_date)}</td><td className="px-3 py-2">{fmtShort(q.received_date)}</td><td className={`px-3 py-2 font-bold ${responseDays>7?'text-red-600':'text-green-600'}`}>{responseDays==null?'—':`${responseDays} days`}</td><td className="px-3 py-2">{fmtShort(q.expiry_date)}</td><td className="px-3 py-2">{q.incoterm||'—'}</td><td className="px-3 py-2">{q.lead_time_days??'—'} days</td><td className="px-3 py-2">EGP {Number(q.price_before_vat||0).toLocaleString('en-EG')}</td><td className="px-3 py-2">EGP {Number(q.vat||0).toLocaleString('en-EG')}</td><td className="px-3 py-2">{q.technical_compliant?'Yes':'No'}</td><td className="px-3 py-2">{q.ehs_compliant?'Yes':'No'}</td><td className="px-3 py-2">{q.selected?'✓':'—'}</td></tr>})}</tbody></table></div>
-      </div>}
+      {isProcurementUser && (
+        <QuotationsPanel prf={prf} quotations={quotations} suppliers={suppliers}
+          canManage={canManageQuotes} canCreatePO={user?.role === 'admin'} onChanged={load} />
+      )}
 
       {/* Items table */}
       <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm overflow-hidden">
@@ -724,7 +714,6 @@ export default function PrfDetail() {
           <div className="flex justify-end gap-2 border-t px-5 py-4"><button type="button" onClick={() => setEhsEditor(null)} disabled={busy} className="h-9 rounded-md border border-neutral-200 px-4 text-xs font-bold text-neutral-600">Cancel</button><button disabled={busy} className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-xs font-bold text-white disabled:opacity-50">{busy && <Loader2 className="h-4 w-4 animate-spin" />}Save Safety</button></div>
         </form>
       </div>}
-      {quoteForm && <div className="fixed inset-0 z-[100] bg-black/40 flex items-center justify-center p-4"><form onSubmit={saveQuote} className="bg-white rounded-2xl p-6 w-full max-w-2xl max-h-[92vh] overflow-y-auto space-y-4"><div className="flex justify-between"><div><h2 className="font-extrabold">Add Supplier Quotation</h2><p className="text-xs text-neutral-400">Quotation data required by SOP clause 6.2.2</p></div><button type="button" onClick={()=>setQuoteForm(null)}><X/></button></div><div className="grid sm:grid-cols-2 gap-3"><select required value={quoteForm.supplier_id} onChange={e=>setQuoteForm({...quoteForm,supplier_id:e.target.value})} className="border rounded-lg px-3 py-2 text-sm"><option value="">Approved Supplier</option>{suppliers.map(s=><option value={s.id} key={s.id}>{s.company_name}</option>)}</select>{[['reference','Quotation reference'],['requested_date','Requested date'],['received_date','Received date'],['expiry_date','Expiry date'],['incoterm','Incoterm'],['lead_time_days','Lead time days'],['available_quantity','Available quantity'],['minimum_order_quantity','Minimum order quantity'],['price_before_vat','Price before VAT'],['vat','VAT amount']].map(([k,p])=><input key={k} required={k==='price_before_vat'} type={k.includes('date')?'date':['lead_time_days','available_quantity','minimum_order_quantity','price_before_vat','vat'].includes(k)?'number':'text'} step="any" value={quoteForm[k]} placeholder={p} onChange={e=>setQuoteForm({...quoteForm,[k]:e.target.value})} className="border rounded-lg px-3 py-2 text-sm"/>)}</div><div className="flex flex-wrap gap-4 text-xs"><label><input type="checkbox" checked={quoteForm.technical_compliant} onChange={e=>setQuoteForm({...quoteForm,technical_compliant:e.target.checked})}/> Technical compliant</label><label><input type="checkbox" checked={quoteForm.ehs_compliant} onChange={e=>setQuoteForm({...quoteForm,ehs_compliant:e.target.checked})}/> EHS compliant</label><label><input type="checkbox" checked={quoteForm.selected} onChange={e=>setQuoteForm({...quoteForm,selected:e.target.checked})}/> Selected quote</label></div><textarea value={quoteForm.supporting_documents} onChange={e=>setQuoteForm({...quoteForm,supporting_documents:e.target.value})} placeholder="Datasheets, QC sheets, validation tests, MSDS, manufacturing / shelf-life and packing references" className="w-full border rounded-lg p-3 text-sm"/><textarea value={quoteForm.notes} onChange={e=>setQuoteForm({...quoteForm,notes:e.target.value})} placeholder="Additional notes" className="w-full border rounded-lg p-3 text-sm"/><button disabled={busy} className="w-full py-3 bg-primary text-white rounded-xl font-bold">Save Quotation</button></form></div>}
     </div>
   )
 }

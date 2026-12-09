@@ -94,6 +94,12 @@ class Prf extends Model
         return $this->hasOne(PurchaseOrder::class, 'prf_id');
     }
 
+    /** A PRF split across several quotations has one PO per quotation. */
+    public function purchaseOrders()
+    {
+        return $this->hasMany(PurchaseOrder::class, 'prf_id')->orderBy('id');
+    }
+
     public function activities()
     {
         return $this->hasMany(PrfActivity::class)->orderByDesc('created_at');

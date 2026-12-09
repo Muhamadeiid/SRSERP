@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\ProcurementBudgetPlan;
 use App\Models\ProcurementQuotation;
+use App\Models\ProcurementQuotationItem;
+use App\Models\PrfActivity;
+use App\Models\Notification;
 use App\Models\ProcurementRejectedGood;
 use App\Models\ProcurementSupplier;
 use App\Models\ProcurementVendorEvaluation;
@@ -165,38 +168,153 @@ class ProcurementRegistryController extends Controller
     public function quotations(Request $request, Prf $prf): JsonResponse
     {
         if (!$this->canAccess()) return response()->json(['message' => 'Forbidden'], 403);
-        return response()->json(['success' => true, 'data' => ProcurementQuotation::with('supplier')->where('prf_id', $prf->id)->get()]);
+        $quotes = ProcurementQuotation::with(['supplier', 'items', 'purchaseOrders:id,po_number,status,approval_status,selected_quotation_id'])
+            ->where('prf_id', $prf->id)->orderBy('id')->get();
+        return response()->json(['success' => true, 'data' => $quotes]);
     }
 
+    /**
+     * Add the chosen supplier quotation for some (or all) of the PRF items.
+     * Each PRF item can be quoted once; the rest wait for another quotation,
+     * which later becomes its own PO. The PRF turns Completed by itself once
+     * every item is covered.
+     */
     public function storeQuotation(Request $request, Prf $prf): JsonResponse
     {
         if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can record quotations'], 403);
         $data = $request->validate([
-            'supplier_id' => 'required|exists:procurement_suppliers,id', 'reference' => 'nullable|string|max:100',
-            'requested_date' => 'nullable|date', 'received_date' => 'nullable|date', 'expiry_date' => 'nullable|date', 'incoterm' => 'nullable|string|max:255',
-            'lead_time_days' => 'nullable|integer|min:0', 'price_before_vat' => 'required|numeric|min:0',
-            'available_quantity' => 'nullable|numeric|min:0', 'minimum_order_quantity' => 'nullable|numeric|min:0',
-            'vat' => 'nullable|numeric|min:0', 'technical_compliant' => 'required|boolean',
-            'ehs_compliant' => 'required|boolean', 'selected' => 'nullable|boolean', 'notes' => 'nullable|string|max:2000',
-            'supporting_documents' => 'nullable|string|max:5000',
+            'supplier_id' => 'required|exists:procurement_suppliers,id',
+            'supplier_address' => 'nullable|string|max:1000',
+            'supplier_phone' => 'nullable|string|max:100',
+            'reference' => 'nullable|string|max:100',
+            'received_date' => 'required|date',
+            'expiry_date' => 'nullable|date|after_or_equal:received_date',
+            'delivery_time' => 'nullable|string|max:255',
+            'notes' => 'nullable|string|max:2000',
+            'items' => 'required|array|min:1',
+            'items.*.prf_item_id' => 'required|integer|distinct',
+            'items.*.unit_price' => 'required|numeric|min:0',
         ]);
         $supplier = ProcurementSupplier::findOrFail($data['supplier_id']);
         if ($supplier->status !== 'approved') {
             return response()->json(['message' => 'Only approved vendors can be quoted'], 422);
         }
-        if (!empty($data['selected'])) {
-            if (!$data['technical_compliant'] || !$data['ehs_compliant']) {
-                return response()->json(['message' => 'A non-compliant quotation cannot be selected'], 422);
+
+        return DB::transaction(function () use ($data, $prf, $supplier) {
+            $prf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
+            if (!in_array($prf->status, ['approved', 'completed'], true)) {
+                return response()->json(['message' => 'Quotations can only be added to an approved PRF'], 422);
             }
-            if (!empty($data['expiry_date']) && $data['expiry_date'] < now()->toDateString()) {
-                return response()->json(['message' => 'An expired quotation cannot be selected'], 422);
+
+            $prfItems = $prf->items()->get()->keyBy('id');
+            $taken = ProcurementQuotationItem::whereIn('prf_item_id', $prfItems->keys())->pluck('prf_item_id')->all();
+            $rows = [];
+            foreach ($data['items'] as $row) {
+                $item = $prfItems->get((int) $row['prf_item_id']);
+                if (!$item) {
+                    return response()->json(['message' => 'An item does not belong to this PRF'], 422);
+                }
+                if (in_array($item->id, $taken, true)) {
+                    return response()->json(['message' => "Item \"{$item->description}\" is already in another quotation"], 422);
+                }
+                $price = round((float) $row['unit_price'], 2);
+                $rows[] = [
+                    'prf_item_id' => $item->id,
+                    'description' => $item->description,
+                    'qty' => $item->quantity,
+                    'unit' => $item->unit,
+                    'unit_price' => $price,
+                    'total' => round($price * (float) $item->quantity, 2),
+                ];
             }
-        }
-        return DB::transaction(function () use ($data, $prf) {
-            if (!empty($data['selected'])) ProcurementQuotation::where('prf_id', $prf->id)->update(['selected' => false]);
-            $quote = ProcurementQuotation::create($data + ['prf_id' => $prf->id, 'created_by' => auth()->id()]);
-            return response()->json(['success' => true, 'data' => $quote->load('supplier')], 201);
+
+            $quote = ProcurementQuotation::create([
+                'prf_id' => $prf->id,
+                'supplier_id' => $supplier->id,
+                'supplier_address' => $data['supplier_address'] ?? $supplier->company_address,
+                'supplier_phone' => $data['supplier_phone'] ?? ($supplier->contact_number ?: $supplier->phone_email),
+                'reference' => $data['reference'] ?? null,
+                'received_date' => $data['received_date'],
+                'expiry_date' => $data['expiry_date'] ?? null,
+                'delivery_time' => $data['delivery_time'] ?? null,
+                'price_before_vat' => round(collect($rows)->sum('total'), 2),
+                'vat' => 0,
+                'technical_compliant' => true,
+                'ehs_compliant' => true,
+                'selected' => true,
+                'notes' => $data['notes'] ?? null,
+                'created_by' => auth()->id(),
+            ]);
+            $quote->items()->createMany($rows);
+
+            $this->syncQuotedCompletion($prf);
+
+            return response()->json([
+                'success' => true,
+                'data' => $quote->load(['supplier', 'items', 'purchaseOrders:id,po_number,status,approval_status,selected_quotation_id']),
+                'prf_status' => $prf->fresh()->status,
+            ], 201);
         });
+    }
+
+    /** Remove a quotation entered by mistake, as long as no PO was made from it. */
+    public function destroyQuotation(Prf $prf, ProcurementQuotation $quotation): JsonResponse
+    {
+        if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can remove quotations'], 403);
+        if ((int) $quotation->prf_id !== (int) $prf->id) abort(404);
+
+        return DB::transaction(function () use ($prf, $quotation) {
+            $prf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
+            if ($prf->status === 'closed') {
+                return response()->json(['message' => 'This PRF is closed'], 422);
+            }
+            if ($quotation->purchaseOrders()->where('status', '!=', 'cancelled')->exists()) {
+                return response()->json(['message' => 'A PO was made from this quotation, so it cannot be removed'], 422);
+            }
+            $hadItems = $quotation->items()->exists();
+            $quotation->delete();
+            $this->syncQuotedCompletion($prf, $hadItems);
+            return response()->json(['success' => true, 'prf_status' => $prf->fresh()->status]);
+        });
+    }
+
+    /**
+     * Approved → Completed once every PRF item is in a quotation, and back to
+     * Approved if a quotation is removed before the PRF is closed.
+     */
+    private function syncQuotedCompletion(Prf $prf, bool $afterRemoval = false): void
+    {
+        $itemIds = $prf->items()->pluck('id');
+        $quoted = ProcurementQuotationItem::whereIn('prf_item_id', $itemIds)->count();
+        $allQuoted = $itemIds->isNotEmpty() && $quoted >= $itemIds->count();
+        $user = auth()->user();
+
+        if ($allQuoted && $prf->status === 'approved') {
+            $prf->update(['status' => 'completed', 'completed_at' => now(), 'completed_by' => $user?->id]);
+            PrfActivity::create([
+                'prf_id' => $prf->id,
+                'actor_id' => $user?->id,
+                'action' => 'completed',
+                'changes' => ['fields' => ['status' => ['from' => 'approved', 'to' => 'completed']], 'reason' => 'All items quoted'],
+            ]);
+            if ($prf->requested_by && $prf->requested_by !== $user?->id) {
+                Notification::notifyUser(
+                    $prf->requested_by,
+                    'prf_completed',
+                    "PRF Completed — {$prf->prf_number}",
+                    'All items of your purchase request now have a supplier quotation.',
+                    ['prf_id' => $prf->id, 'path' => "/purchase-request/{$prf->id}"],
+                );
+            }
+        } elseif ($afterRemoval && !$allQuoted && $prf->status === 'completed') {
+            $prf->update(['status' => 'approved', 'completed_at' => null, 'completed_by' => null]);
+            PrfActivity::create([
+                'prf_id' => $prf->id,
+                'actor_id' => $user?->id,
+                'action' => 'reopened',
+                'changes' => ['fields' => ['status' => ['from' => 'completed', 'to' => 'approved']], 'reason' => 'A quotation was removed'],
+            ]);
+        }
     }
 
     public function budgets(): JsonResponse
@@ -299,10 +417,12 @@ class ProcurementRegistryController extends Controller
     public function controlLog(): JsonResponse
     {
         if (!$this->canAccess()) return response()->json(['message'=>'Forbidden'],403);
-        $rows = Prf::with(['requester:id,name','items','purchaseOrder.items','purchaseOrder.igi:id,po_id,igi_number,status,date'])
-            ->latest()->get()->map(function ($prf) {
-                $po=$prf->purchaseOrder;
-                return [
+        // One row per PO (a PRF split across quotations has several POs);
+        // a PRF without a PO still gets one row.
+        $rows = Prf::with(['requester:id,name','items','purchaseOrders.items','purchaseOrders.igi:id,po_id,igi_number,status,date'])
+            ->latest()->get()->flatMap(function ($prf) {
+                $pos = $prf->purchaseOrders->isEmpty() ? collect([null]) : $prf->purchaseOrders;
+                return $pos->map(fn ($po) => [
                     'prf_id'=>$prf->id,'prf_number'=>$prf->prf_number,'requester'=>$prf->requester?->name,
                     'prf_date'=>$prf->date,'prf_status'=>$prf->status,'required_by_date'=>$prf->items->max('required_by_date'),
                     'po_id'=>$po?->id,'po_number'=>$po?->po_number,'supplier'=>$po?->vendor,'po_date'=>$po?->date,
@@ -315,8 +435,8 @@ class ProcurementRegistryController extends Controller
                     'delivered_items'=>$po?->items?->map(fn ($item) => [
                         'description'=>$item->item_description,'quantity'=>$item->qty,'unit'=>$item->unit,
                     ])->values(),
-                ];
-            });
+                ]);
+            })->values();
         return response()->json(['success'=>true,'data'=>$rows]);
     }
 }

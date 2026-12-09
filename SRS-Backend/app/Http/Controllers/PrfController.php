@@ -143,6 +143,7 @@ class PrfController extends Controller
             'items',
             'approvals.approver:id,name,e_signature,role',
             'purchaseOrder:id,prf_id,po_number,status',
+            'purchaseOrders:id,prf_id,po_number,status,selected_quotation_id',
             'activities.actor:id,name,role',
             'completer:id,name,role',
             'closer:id,name,role',
@@ -511,6 +512,15 @@ class PrfController extends Controller
                 throw ValidationException::withMessages(['status' => $wrongStatus]);
             }
             $to = $moves[$from];
+            if ($to === 'completed' && $from === 'approved') {
+                // Split PRFs complete themselves when the last item is quoted;
+                // block a manual Complete while some items still have no quotation.
+                $itemIds = $lockedPrf->items()->pluck('id');
+                $quoted = \App\Models\ProcurementQuotationItem::whereIn('prf_item_id', $itemIds)->count();
+                if ($quoted > 0 && $quoted < $itemIds->count()) {
+                    throw ValidationException::withMessages(['status' => 'Some items still have no quotation. The PRF completes itself once every item is quoted.']);
+                }
+            }
             $forward = (['approved' => 'completed', 'completed' => 'closed'][$from] ?? null) === $to;
 
             $fields = ['status' => $to];
