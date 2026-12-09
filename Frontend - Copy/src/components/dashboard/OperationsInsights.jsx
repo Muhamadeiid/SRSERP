@@ -1,10 +1,9 @@
 import { useNavigate } from 'react-router-dom'
 
+// Every approval stage (Material Controller, Procurement, EHS, Depot) is
+// shown as one "Pending" bar; the PRF list still splits them per stage.
 const stages = [
-  ['pending_material', 'Material Controller review', '#4f46e5'],
-  ['pending_procurement', 'Procurement review', '#005782'],
-  ['pending_ehs', 'EHS review', '#6489a5'],
-  ['pending_depot', 'Depot approval', '#bc9454'],
+  ['pending', 'Pending', '#bc9454'],
   ['approved', 'Approved', '#17877f'],
   ['completed', 'Completed', '#0f5f59'],
   ['closed', 'Closed', '#475569'],
@@ -29,7 +28,7 @@ export default function OperationsInsights({
 
   if (!hrAccess && !procurementAccess) return null
   const max = Math.max(1, ...week.map(day => Number(day.present || 0) + Number(day.leave || 0) + Number(day.absent || 0)))
-  const counts = stages.map(([status, label, color]) => ({ status, label, color, count: requests.filter(request => request.status === status).length }))
+  const counts = stages.map(([status, label, color]) => ({ status, label, color, count: requests.filter(request => status === 'pending' ? String(request.status || '').startsWith('pending') : request.status === status).length }))
   const largestStage = Math.max(1, ...counts.map(stage => stage.count))
 
   return <div className={`grid min-w-0 gap-5 ${hrAccess && procurementAccess ? 'xl:grid-cols-2' : 'grid-cols-1'}`}>
