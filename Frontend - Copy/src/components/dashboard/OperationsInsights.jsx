@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 
 // Every approval stage (Material Controller, Procurement, EHS, Depot) is
 // shown as one "Pending" bar; the PRF list still splits them per stage.
+// Cancelled requests are left out of the chart (still in the PRF list).
 const stages = [
   ['pending', 'Pending', '#bc9454'],
   ['approved', 'Approved', '#17877f'],
@@ -9,7 +10,6 @@ const stages = [
   ['closed', 'Closed', '#475569'],
   ['rescheduled', 'Rescheduled', '#d97706'],
   ['rejected', 'Rejected', '#c66a6a'],
-  ['cancelled', 'Cancelled', '#a2adb5'],
 ]
 
 /**
