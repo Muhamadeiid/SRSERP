@@ -61,6 +61,31 @@ export default function OperationsDashboardView({
     () => procurementRequests.filter(item => item.status === 'rejected').length,
     [procurementRequests]
   )
+  // Seven-day curve of PRFs in the approval workflow, rebuilt from each PRF's
+  // dates: in the workflow from created_at until its last approval action
+  // (approved / rejected / rescheduled) or, failing that, its last update.
+  // Still-pending PRFs count up to today, so the last point equals the hero.
+  const prfSeries = useMemo(() => {
+    const ts = value => { const t = value ? new Date(value).getTime() : NaN; return Number.isFinite(t) ? t : null }
+    const spans = procurementRequests
+      .filter(item => item.status && item.status !== 'draft')
+      .map(item => {
+        const start = ts(item.created_at)
+        if (start === null) return null
+        if (String(item.status).startsWith('pending')) return [start, Infinity]
+        const acted = (item.approvals ?? []).map(a => ts(a.acted_at)).filter(t => t !== null)
+        const end = acted.length ? Math.max(...acted) : ts(item.updated_at)
+        return [start, end ?? start]
+      })
+      .filter(Boolean)
+    const midnight = new Date(today); midnight.setHours(23, 59, 59, 999)
+    return Array.from({ length: 7 }, (_, i) => {
+      const endOfDay = midnight.getTime() - (6 - i) * 24 * 60 * 60 * 1000
+      return spans.filter(([start, end]) => start <= endOfDay && end > endOfDay).length
+    })
+  }, [procurementRequests, today])
+  const prfDelta = prfSeries.length >= 2 ? prfPending - prfSeries[prfSeries.length - 2] : null
+
   // ── Maintenance summary ────────────────────────────────────────────────────
   const activeTasks = useMemo(() => maintenanceTasks.filter(task => task.status !== 'done'), [maintenanceTasks])
   const criticalTasks = useMemo(() => activeTasks.filter(task => ['critical', 'high'].includes(task.priority)).length, [activeTasks])
@@ -200,6 +225,8 @@ export default function OperationsDashboardView({
             label: 'purchase requests moving through the workflow',
             value: prfPending,
             tone: prfPending ? 'amber' : undefined,
+            delta: prfDelta,
+            spark: prfSeries,
           }}
           stats={[
             { label: 'Total PRFs', value: procurementRequests.length },
