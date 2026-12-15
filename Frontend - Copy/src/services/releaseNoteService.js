@@ -9,6 +9,7 @@ import api from './axios'
 export const getReleaseNotes = (params = {}) =>
   api.get('/release-notes', { params }).then(r => ({
     data:       r.data?.data ?? [],
+    hasMore:    Boolean(r.data?.has_more),
     canFulfil:  Boolean(r.data?.can_fulfil),
     canPrepare: Boolean(r.data?.can_prepare),
     canView:    Boolean(r.data?.can_view),

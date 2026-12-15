@@ -84,7 +84,7 @@ class ReleaseNoteController extends Controller
         $query = ReleaseNote::with(self::RELATIONS)->orderByDesc('id');
 
         // Overview for the store team; engineers only see the ones they raised.
-        if (!$this->canViewAll($user)) {
+        if (!$this->canViewAll($user) || $request->boolean('mine')) {
             $query->where('created_by', $user->id);
         }
 
@@ -104,13 +104,18 @@ class ReleaseNoteController extends Controller
             });
         }
 
+        $perPage = min(200, max(1, (int) $request->input('per_page', 200)));
+        $page = max(1, (int) $request->input('page', 1));
+        $rows = $query->skip(($page - 1) * $perPage)->take($perPage + 1)->get();
+
         return response()->json([
             'success'     => true,
             'can_fulfil'  => $this->canFulfil($user),
             'can_prepare' => $this->canPrepare($user),
             'can_view'    => $this->canViewAll($user),
             'can_manage_items' => InventoryItemController::canManage($user),
-            'data'        => $query->limit((int) $request->input('per_page', 200))->get(),
+            'data'        => $rows->take($perPage)->values(),
+            'has_more'    => $rows->count() > $perPage,
         ]);
     }
 

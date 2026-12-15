@@ -15,6 +15,36 @@ class ReleaseNoteRequesterTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_requesters_see_only_their_history_while_depot_manager_can_see_all(): void
+    {
+        $first = $this->user('staff');
+        $second = $this->user('staff');
+        $manager = $this->user('depot_manager');
+
+        Sanctum::actingAs($first);
+        $firstId = $this->postJson('/api/release-notes', ['items' => [['item_name' => 'Bolt', 'qty_requested' => 2]]])
+            ->assertCreated()->json('data.id');
+        Sanctum::actingAs($second);
+        $secondId = $this->postJson('/api/release-notes', ['items' => [['item_name' => 'Seal', 'qty_requested' => 1]]])
+            ->assertCreated()->json('data.id');
+
+        Sanctum::actingAs($first);
+        $this->getJson('/api/release-notes')->assertOk()->assertJsonFragment(['id' => $firstId])
+            ->assertJsonMissing(['id' => $secondId]);
+        $this->getJson('/api/release-notes?mine=1')->assertOk()->assertJsonMissing(['id' => $secondId]);
+        $this->getJson("/api/release-notes/{$secondId}")->assertForbidden();
+
+        Sanctum::actingAs($manager);
+        $this->getJson('/api/release-notes')->assertOk()->assertJsonFragment(['id' => $firstId])
+            ->assertJsonFragment(['id' => $secondId]);
+        $this->getJson('/api/release-notes?per_page=1&page=1')->assertOk()
+            ->assertJsonPath('has_more', true)->assertJsonPath('data.0.id', $secondId);
+        $this->getJson('/api/release-notes?per_page=1&page=2')->assertOk()
+            ->assertJsonPath('data.0.id', $firstId);
+        $this->getJson('/api/release-notes?mine=1')->assertOk()->assertJsonMissing(['id' => $firstId])
+            ->assertJsonMissing(['id' => $secondId]);
+    }
+
     public function test_the_requester_fills_the_job_details_which_are_optional(): void
     {
         Sanctum::actingAs($this->user('staff'));

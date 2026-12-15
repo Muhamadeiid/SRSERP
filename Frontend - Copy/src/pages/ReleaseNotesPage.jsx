@@ -133,6 +133,18 @@ function RequestTracker({ note }) {
     </div>
 
     {activities.length > 0 && <ActivityLog activities={activities} />}
+    <div className="overflow-x-auto rounded-md border border-neutral-200">
+      <table className="w-full min-w-[440px] text-sm">
+        <thead className="bg-neutral-50 text-xs text-neutral-500"><tr>
+          <th className="px-3 py-2 text-left">Item</th><th className="px-3 py-2 text-right">Requested</th><th className="px-3 py-2 text-right">Issued</th>
+        </tr></thead>
+        <tbody>{(note.items || []).map(item => <tr key={item.id} className="border-t border-neutral-100">
+          <td className="px-3 py-2">{item.item_name}</td>
+          <td className="px-3 py-2 text-right">{val(item.qty_requested)} {item.unit || ''}</td>
+          <td className="px-3 py-2 text-right">{issued ? `${val(item.qty_released)} ${item.unit || ''}` : 'Not issued'}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
   </div>
 }
 
@@ -847,22 +859,37 @@ export default function ReleaseNotesPage() {
   const [choosing, setChoosing] = useState(false)
   const [newKind, setNewKind] = useState('new')
   const [kindFilter, setKindFilter] = useState('')
+  const [scope, setScope] = useState('all')
   const [fulfilling, setFulfilling] = useState(null)
   const [specialist, setSpecialist] = useState(null)
 
   const load = useCallback(() => {
+    let cancelled = false
     setLoading(true)
-    getReleaseNotes()
+    const getHistory = async () => {
+      const rows = []
+      let pageNumber = 1
+      let result
+      do {
+        result = await getReleaseNotes({ ...(scope === 'mine' ? { mine: 1 } : {}), page: pageNumber })
+        rows.push(...result.data)
+        pageNumber += 1
+      } while (result.hasMore && !cancelled)
+      return { ...result, data: rows }
+    }
+    getHistory()
       .then(result => {
+        if (cancelled) return
         setNotes(result.data)
         setCanFulfil(result.canFulfil)
         setCanPrepare(result.canPrepare)
         setCanView(result.canView)
         setCanManageItems(result.canManageItems)
       })
-      .catch(() => setNotes([]))
-      .finally(() => setLoading(false))
-  }, [])
+      .catch(() => { if (!cancelled) setNotes([]) })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [scope])
 
   useEffect(load, [load])
   useEffect(() => { getInventorySpecialist().then(setSpecialist).catch(() => setSpecialist(null)) }, [])
@@ -892,7 +919,7 @@ export default function ReleaseNotesPage() {
     // Store staff and the Material Controller both work in the fulfilment
     // modal; store staff just see fewer status controls. Engineers get the
     // tracker view of their own note.
-    if (canPrepare) setFulfilling(full)
+    if (canPrepare && !(scope === 'mine' && full.created_by === user?.id)) setFulfilling(full)
     else setRequesting(full)
   }
   const download = async note => generateReleaseNote((await getReleaseNote(note.id)).note)
@@ -934,6 +961,9 @@ export default function ReleaseNotesPage() {
     </div>}
 
     {tab === 'items' && canManageItems ? <ItemsCatalog /> : <>
+      {canView && <div className="mb-4 inline-flex rounded-md border border-neutral-200 bg-white p-0.5 text-sm font-semibold">
+        {[['all', 'All requests'], ['mine', 'My requests']].map(([key, label]) => <button key={key} onClick={() => { setScope(key); setStatus('all'); setPage(1) }} className={`rounded px-4 py-2 ${scope === key ? 'bg-secondary text-white' : 'text-neutral-600 hover:bg-neutral-50'}`}>{label}</button>)}
+      </div>}
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {STATUS_CARDS.map(({ key, label, Icon, tone }) => <button
           key={key}
@@ -1023,7 +1053,7 @@ export default function ReleaseNotesPage() {
                     <td className="px-4 py-3 text-xs text-neutral-500" title={stamp(note.updated_at) || ''}>{ago(note.updated_at)}</td>
                     <td className="px-4 py-3" onClick={event => event.stopPropagation()}><div className="flex justify-end gap-1.5">
                       <button onClick={() => open(note)} className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">
-                        {canFulfil ? 'Review' : canPrepare ? 'Issue' : 'Open'}
+                        {scope === 'mine' || !canPrepare ? 'Track' : canFulfil ? 'Review' : 'Issue'}
                       </button>
                       <button onClick={() => download(note)} title="Download Word" className="rounded-md border border-neutral-200 p-1.5 text-blue-700 hover:bg-blue-50"><Download className="h-4 w-4" /></button>
                       {(canFulfil || note.created_by === user?.id) && <button onClick={() => remove(note)} title="Delete" className="rounded-md border border-neutral-200 p-1.5 text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>}
