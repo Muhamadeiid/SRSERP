@@ -36,8 +36,8 @@ use Illuminate\Support\Facades\Validator;
 class ReleaseNoteController extends Controller
 {
     private const RELATIONS = [
-        'creator:id,name,role',
-        'approver:id,name',
+        'creator:id,name,role,e_signature',
+        'approver:id,name,e_signature',
         'releaser:id,name',
         'requestedBy:id,name,position,e_signature',
         'inventorySpecialist:id,name,position,e_signature',
@@ -634,7 +634,7 @@ class ReleaseNoteController extends Controller
             return $own;
         }
 
-        return self::resolveInventorySpecialist();
+        return $own ?? self::resolveInventorySpecialist();
     }
 
     // ── Notifications (never allowed to break the request itself) ───────────

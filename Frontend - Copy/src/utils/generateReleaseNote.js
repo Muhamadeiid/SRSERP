@@ -174,8 +174,8 @@ export async function generateReleaseNote(note) {
   const approved = Boolean(note?.approved_at)
   const [logo, requesterSign, specialistSign] = await Promise.all([
     bytesFromUrl('/logo.png'),
-    loadSignature(requester?.e_signature),
-    approved ? loadSignature(specialist?.e_signature) : Promise.resolve(null),
+    loadSignature(requester?.e_signature || note?.creator?.e_signature),
+    approved ? loadSignature(note?.approver?.e_signature || specialist?.e_signature) : Promise.resolve(null),
   ])
   const twoNames = name => String(name || '').trim().split(/\s+/).slice(0, 2).join(' ')
 
