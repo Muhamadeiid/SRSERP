@@ -14,6 +14,7 @@ import ItemNamePicker from '../components/releaseNotes/ItemNamePicker'
 import ItemsCatalog from '../components/releaseNotes/ItemsCatalog'
 
 const UNITS = ['PCS', 'EA', 'Set', 'Meter', 'Liter', 'KG', 'Box', 'Roll', 'Pair', 'Drum']
+const TRAINSETS = Array.from({ length: 20 }, (_, index) => `TS ${String(index + 1).padStart(2, '0')}`)
 /** The unit list plus whatever unit the items list gave this row (e.g. Ltr). */
 const unitOptions = unit => (unit && !UNITS.includes(unit) ? [...UNITS, unit] : UNITS)
 
@@ -241,7 +242,15 @@ function JobDetails({ form, set, disabled = false, lead = null, trail = null, ro
 
   return <div className="grid gap-4 rounded-md border border-neutral-200 p-4 md:grid-cols-4">
     {lead}
-    <label><span className={labelClass}>Trainset / Asset</span><input disabled={disabled} className={inputClass} maxLength={255} value={form.trainset_asset_name} onChange={e => set('trainset_asset_name', e.target.value)} /></label>
+    <label><span className={labelClass}>Trainset / Asset</span>
+      {rotable
+        ? <input disabled={disabled} className={inputClass} maxLength={255} value={form.trainset_asset_name} onChange={e => set('trainset_asset_name', e.target.value)} />
+        : <select disabled={disabled} className={inputClass} value={form.trainset_asset_name} onChange={e => set('trainset_asset_name', e.target.value)}>
+          <option value="">Select trainset</option>
+          {form.trainset_asset_name && !TRAINSETS.includes(form.trainset_asset_name) && <option value={form.trainset_asset_name}>{form.trainset_asset_name} (previous value)</option>}
+          {TRAINSETS.map(trainset => <option key={trainset} value={trainset}>{trainset}</option>)}
+        </select>}
+    </label>
     <label><span className={labelClass}>Work order</span><input disabled={disabled} className={inputClass} maxLength={255} value={form.work_order} onChange={e => set('work_order', e.target.value)} /></label>
     {trail}
     <div><span className={labelClass}>Type</span><div className="flex gap-4 pt-1">{tick('type', 'pm', 'PM')}{tick('type', 'cm', 'CM')}</div></div>
