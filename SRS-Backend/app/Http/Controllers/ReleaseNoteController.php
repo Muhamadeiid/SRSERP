@@ -84,7 +84,11 @@ class ReleaseNoteController extends Controller
         $query = ReleaseNote::with(self::RELATIONS)->orderByDesc('id');
 
         // Overview for the store team; engineers only see the ones they raised.
-        if (!$this->canViewAll($user) || $request->boolean('mine')) {
+        if ($request->boolean('mine')) {
+            $query->where('created_by', $user->id);
+        } elseif (!$this->canViewAll($user) && $user->isHmSupervisor()) {
+            $query->whereIn('created_by', $user->visibleHmRequestUserIds());
+        } elseif (!$this->canViewAll($user)) {
             $query->where('created_by', $user->id);
         }
 
@@ -113,6 +117,7 @@ class ReleaseNoteController extends Controller
             'can_fulfil'  => $this->canFulfil($user),
             'can_prepare' => $this->canPrepare($user),
             'can_view'    => $this->canViewAll($user),
+            'can_view_team' => $user->isHmSupervisor(),
             'can_manage_items' => InventoryItemController::canManage($user),
             'data'        => $rows->take($perPage)->values(),
             'has_more'    => $rows->count() > $perPage,
@@ -123,7 +128,8 @@ class ReleaseNoteController extends Controller
     {
         $user = auth()->user();
 
-        if (!$this->canViewAll($user) && $releaseNote->created_by !== $user->id) {
+        if (!$this->canViewAll($user) && (int) $releaseNote->created_by !== (int) $user->id
+            && !($user->isHmSupervisor() && in_array((int) $releaseNote->created_by, $user->visibleHmRequestUserIds(), true))) {
             return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
         }
 

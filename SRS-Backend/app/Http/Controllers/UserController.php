@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class UserController extends Controller
 {
@@ -40,7 +41,7 @@ class UserController extends Controller
             'company_email'   => 'nullable|email|max:255',
             'mobile_number'   => 'nullable|string|max:50',
             'password'        => 'required|string|min:8',
-            'role'            => 'required|in:admin,depot_manager,manager,staff,ccp,hr,material_controller,procurement,ehs,ehs_manager,store_staff',
+            'role'            => 'required|in:admin,depot_manager,manager,staff,ccp,hr,material_controller,procurement,ehs,ehs_manager,store_staff,hm_supervisor',
             'department'      => [
                 'required',
                 Rule::exists('lookups', 'key')->where(
@@ -50,6 +51,10 @@ class UserController extends Controller
             'manager_id'      => 'nullable|exists:users,id',
             'is_team_manager' => 'sometimes|boolean',
         ]);
+
+        if ($data['role'] === 'hm_supervisor' && $data['department'] !== 'hm') {
+            throw ValidationException::withMessages(['department' => 'HM Supervisor must belong to HM.']);
+        }
 
         // Prevent self-assignment (no id yet on create, so nothing to check)
         $data['department'] = strtolower(trim($data['department']));
@@ -73,7 +78,7 @@ class UserController extends Controller
             'email'           => 'sometimes|email|unique:users,email,' . $user->id,
             'company_email'   => 'nullable|email|max:255',
             'mobile_number'   => 'nullable|string|max:50',
-            'role'            => 'sometimes|in:admin,depot_manager,manager,staff,ccp,hr,material_controller,procurement,ehs,ehs_manager,store_staff',
+            'role'            => 'sometimes|in:admin,depot_manager,manager,staff,ccp,hr,material_controller,procurement,ehs,ehs_manager,store_staff,hm_supervisor',
             'department'      => [
                 'sometimes',
                 Rule::exists('lookups', 'key')->where(
@@ -84,6 +89,11 @@ class UserController extends Controller
             'is_team_manager' => 'sometimes|boolean',
             'manager_id'      => 'nullable|exists:users,id',
         ]);
+
+        if (($data['role'] ?? $user->role) === 'hm_supervisor'
+            && ($data['department'] ?? $user->department) !== 'hm') {
+            throw ValidationException::withMessages(['department' => 'HM Supervisor must belong to HM.']);
+        }
 
         // Prevent a user from assigning themselves as their own manager
         if (isset($data['manager_id']) && (int) $data['manager_id'] === $user->id) {

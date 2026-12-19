@@ -14,6 +14,7 @@ const ROLE_CFG = {
   admin:         { label: 'Super Admin',   bg: 'bg-red-50',    text: 'text-red-700',    border: 'border-red-200',    dot: 'bg-red-400'    },
   depot_manager: { label: 'Depot Manager', bg: 'bg-blue-50',   text: 'text-blue-700',   border: 'border-blue-200',   dot: 'bg-blue-400'   },
   manager:       { label: 'Manager',       bg: 'bg-amber-50',  text: 'text-amber-700',  border: 'border-amber-200',  dot: 'bg-amber-400'  },
+  hm_supervisor: { label: 'HM Supervisor', bg: 'bg-teal-50', text: 'text-teal-700', border: 'border-teal-200', dot: 'bg-teal-500' },
   hr:            { label: 'HR',            bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-200', dot: 'bg-purple-400' },
   staff:         { label: 'Staff',         bg: 'bg-green-50',  text: 'text-green-700',  border: 'border-green-200',  dot: 'bg-green-400'  },
   ccp:           { label: 'CCP',           bg: 'bg-cyan-50',   text: 'text-cyan-700',   border: 'border-cyan-200',   dot: 'bg-cyan-400'   },
@@ -373,12 +374,12 @@ export default function Users() {
                 </Field>
               )}
               <Field label="Role">
-                <Select value={form.role} onChange={e => set('role', e.target.value)}>
+                <Select value={form.role} onChange={e => setForm(current => ({ ...current, role: e.target.value, department: e.target.value === 'hm_supervisor' ? 'hm' : current.department }))}>
                   {lookupRoles.map(r => <option key={r.key} value={r.key}>{r.label_en}</option>)}
                 </Select>
               </Field>
               <Field label="Department">
-                <Select value={form.department} onChange={e => set('department', e.target.value)}>
+                <Select value={form.department} disabled={form.role === 'hm_supervisor'} onChange={e => set('department', e.target.value)}>
                   {lookupDepts.map(d => <option key={d.key} value={d.key}>{d.label_en}</option>)}
                 </Select>
               </Field>

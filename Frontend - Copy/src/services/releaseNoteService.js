@@ -13,6 +13,7 @@ export const getReleaseNotes = (params = {}) =>
     canFulfil:  Boolean(r.data?.can_fulfil),
     canPrepare: Boolean(r.data?.can_prepare),
     canView:    Boolean(r.data?.can_view),
+    canViewTeam: Boolean(r.data?.can_view_team),
     canManageItems: Boolean(r.data?.can_manage_items),
   }))
 

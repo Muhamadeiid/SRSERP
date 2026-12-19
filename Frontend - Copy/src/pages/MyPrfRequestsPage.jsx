@@ -42,7 +42,7 @@ const matchesTab = (p, tab) => tab === 'all' || (tab === 'pending' ? isPending(p
 export default function MyPrfRequestsPage() {
   const navigate = useNavigate()
   const { user } = useSelector(state => state.auth)
-  const canReviewAll = ['admin', 'material_controller', 'procurement', 'purchasing', 'ehs_manager', 'depot_manager'].includes(user?.role)
+  const canReviewAll = ['admin', 'material_controller', 'procurement', 'purchasing', 'ehs_manager', 'depot_manager', 'hm_supervisor'].includes(user?.role)
     || ['prf.approve_material', 'prf.approve_procurement', 'prf.approve_ehs', 'prf.approve_depot'].some(permission => user?.permissions?.includes(permission))
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)

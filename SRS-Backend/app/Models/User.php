@@ -76,6 +76,20 @@ class User extends Authenticatable
         return $this->role === 'admin';
     }
 
+    public function isHmSupervisor(): bool
+    {
+        return $this->role === 'hm_supervisor' && $this->department === 'hm';
+    }
+
+    public function visibleHmRequestUserIds(): array
+    {
+        if (! $this->isHmSupervisor()) {
+            return [];
+        }
+
+        return self::where('department', 'hm')->where('role', '!=', 'manager')->pluck('id')->all();
+    }
+
     public function getHasProfilePhotoAttribute(): bool
     {
         return !empty($this->profile_photo_path);

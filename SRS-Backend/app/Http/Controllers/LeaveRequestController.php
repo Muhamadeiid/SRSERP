@@ -57,7 +57,9 @@ class LeaveRequestController extends Controller
         }
         $query = LeaveRequest::with($relations);
 
-        if (
+        if ($user->isHmSupervisor()) {
+            $query->whereIn('user_id', $user->visibleHmRequestUserIds());
+        } elseif (
             in_array($user->role, ['admin', 'depot_manager', 'hr'], true)
             || $user->hasPermission('leaves.approve_hr')
         ) {
@@ -418,11 +420,16 @@ class LeaveRequestController extends Controller
     public function show(LeaveRequest $leaveRequest): JsonResponse
     {
         $user = auth()->user();
+        if ($user->isHmSupervisor()
+            && !in_array((int) $leaveRequest->user_id, $user->visibleHmRequestUserIds(), true)) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
         if (
             !in_array($user->role, ['admin', 'depot_manager', 'hr'], true)
             && !$user->hasPermission('leaves.approve_hr')
             && !$this->canFinalize($leaveRequest, $user)
             && (int) $leaveRequest->user_id !== (int) $user->id
+            && !($user->isHmSupervisor() && in_array((int) $leaveRequest->user_id, $user->visibleHmRequestUserIds(), true))
             && !$this->isDirectManager($leaveRequest, $user->id)
         ) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
@@ -548,11 +555,16 @@ class LeaveRequestController extends Controller
     public function medicalAttachment(LeaveRequest $leaveRequest)
     {
         $user = auth()->user();
+        if ($user->isHmSupervisor()
+            && !in_array((int) $leaveRequest->user_id, $user->visibleHmRequestUserIds(), true)) {
+            abort(403, 'Unauthorized');
+        }
         abort_unless(
             in_array($user->role, ['admin', 'depot_manager', 'hr'], true)
                 || $user->hasPermission('leaves.approve_hr')
                 || $user->hasPermission('leaves.finalize')
                 || (int) $leaveRequest->user_id === (int) $user->id
+                || ($user->isHmSupervisor() && in_array((int) $leaveRequest->user_id, $user->visibleHmRequestUserIds(), true))
                 || $this->isDirectManager($leaveRequest, $user->id),
             403,
             'Unauthorized'

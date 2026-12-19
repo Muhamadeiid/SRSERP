@@ -857,6 +857,7 @@ export default function ReleaseNotesPage() {
   const [canFulfil, setCanFulfil]  = useState(false)
   const [canPrepare, setCanPrepare] = useState(false)
   const [canView, setCanView]       = useState(false)
+  const [canViewTeam, setCanViewTeam] = useState(false)
   const [canManageItems, setCanManageItems] = useState(false)
   const [tab, setTab] = useState('notes')
   const [loading, setLoading] = useState(true)
@@ -893,6 +894,7 @@ export default function ReleaseNotesPage() {
         setCanFulfil(result.canFulfil)
         setCanPrepare(result.canPrepare)
         setCanView(result.canView)
+        setCanViewTeam(result.canViewTeam)
         setCanManageItems(result.canManageItems)
       })
       .catch(() => { if (!cancelled) setNotes([]) })
@@ -956,7 +958,7 @@ export default function ReleaseNotesPage() {
               ? 'Every part request across the depot · you issue the parts'
               : canView
                 ? 'Every part request across the depot — read only'
-                : 'Your part requests and where they stand'} · SRS-INV-P01-F06
+                : canViewTeam ? 'HM part requests and where they stand' : 'Your part requests and where they stand'} · SRS-INV-P01-F06
         </p>
       </div>
       {(!canView || canFulfil) && tab === 'notes' && <button onClick={() => setChoosing(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-primary/90">
@@ -970,8 +972,8 @@ export default function ReleaseNotesPage() {
     </div>}
 
     {tab === 'items' && canManageItems ? <ItemsCatalog /> : <>
-      {canView && <div className="mb-4 inline-flex rounded-md border border-neutral-200 bg-white p-0.5 text-sm font-semibold">
-        {[['all', 'All requests'], ['mine', 'My requests']].map(([key, label]) => <button key={key} onClick={() => { setScope(key); setStatus('all'); setPage(1) }} className={`rounded px-4 py-2 ${scope === key ? 'bg-secondary text-white' : 'text-neutral-600 hover:bg-neutral-50'}`}>{label}</button>)}
+      {(canView || canViewTeam) && <div className="mb-4 inline-flex rounded-md border border-neutral-200 bg-white p-0.5 text-sm font-semibold">
+        {[['all', canViewTeam ? 'HM requests' : 'All requests'], ['mine', 'My requests']].map(([key, label]) => <button key={key} onClick={() => { setScope(key); setStatus('all'); setPage(1) }} className={`rounded px-4 py-2 ${scope === key ? 'bg-secondary text-white' : 'text-neutral-600 hover:bg-neutral-50'}`}>{label}</button>)}
       </div>}
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {STATUS_CARDS.map(({ key, label, Icon, tone }) => <button
@@ -1089,7 +1091,7 @@ export default function ReleaseNotesPage() {
     {requesting !== undefined && <RequestModal
       note={requesting}
       kind={newKind}
-      readOnly={canView && !!requesting && requesting.created_by !== user?.id}
+      readOnly={(canView || canViewTeam) && !!requesting && requesting.created_by !== user?.id}
       onClose={() => setRequesting(undefined)}
       onSaved={() => { setRequesting(undefined); load() }}
     />}

@@ -74,6 +74,8 @@ class PrfController extends Controller
         // Visibility rules
         if ($request->boolean('mine')) {
             // Explicit personal view always shows the signed-in user's requests only.
+        } elseif ($user->isHmSupervisor()) {
+            $query->whereIn('requested_by', $user->visibleHmRequestUserIds());
         } elseif ($user->isAdmin()) {
             // full visibility
         } elseif (
@@ -127,6 +129,10 @@ class PrfController extends Controller
     public function show(Prf $prf): JsonResponse
     {
         $user = auth()->user();
+        if ($user->isHmSupervisor()
+            && !in_array((int) $prf->requested_by, $user->visibleHmRequestUserIds(), true)) {
+            return response()->json(['success' => false, 'message' => 'You cannot view this purchase request'], 403);
+        }
         $canViewAll = $user->isAdmin()
             || in_array($user->role, ['material_controller', 'procurement', 'purchasing', 'ehs', 'ehs_manager', 'depot_manager'], true)
             || $user->hasPermission('procurement.access')
@@ -134,7 +140,8 @@ class PrfController extends Controller
             || $user->hasPermission('prf.approve_procurement')
             || $user->hasPermission('prf.approve_ehs')
             || $user->hasPermission('prf.approve_depot');
-        if (!$canViewAll && $prf->requested_by !== $user->id) {
+        if (!$canViewAll && (int) $prf->requested_by !== (int) $user->id
+            && !($user->isHmSupervisor() && in_array((int) $prf->requested_by, $user->visibleHmRequestUserIds(), true))) {
             return response()->json(['success' => false, 'message' => 'You cannot view this purchase request'], 403);
         }
 
