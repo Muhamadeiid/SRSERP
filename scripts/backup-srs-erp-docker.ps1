@@ -28,7 +28,11 @@ New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
 Set-Location $Root
 
 Write-Host "Creating database backup..." -ForegroundColor Cyan
-& $Docker exec srs-erp-db mysqldump -uroot "-p$password" $database | Out-File -FilePath $file -Encoding utf8
+& $Docker exec srs-erp-db mysqldump -uroot "-p$password" --single-transaction --routines --triggers $database | Out-File -FilePath $file -Encoding utf8
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -lt 1024) {
+    Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    throw "Database dump failed or is unexpectedly small. No backup was accepted."
+}
 
 Write-Host ""
 Write-Host "Backup created:" -ForegroundColor Green

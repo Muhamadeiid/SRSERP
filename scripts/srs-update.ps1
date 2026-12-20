@@ -37,6 +37,11 @@ $scriptHashBefore = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256)
 
 Set-Location $bd
 
+# Never discard server-side edits or move a diverged checkout without review.
+$dirty = git status --porcelain --untracked-files=no
+if ($LASTEXITCODE -ne 0) { Stop-Update "Could not inspect the repository." }
+if ($dirty) { Stop-Update "Tracked local changes exist. Review them before updating; no files were changed." }
+
 # Backup .env and machine_lock in case git does something surprising
 $snapEnv = "$env:TEMP\srs.env.snap"
 $snapLock = "$env:TEMP\srs.machine_lock.snap"
@@ -62,10 +67,10 @@ Log "Local:  $local"
 Log "Remote: $remote"
 Log "Updating..."
 
-# Hard reset — assumes no local edits worth keeping outside .env / machine_lock
-git reset --hard origin/main 2>&1 | ForEach-Object { Log "  $_" }
+# Only accept a fast-forward; never overwrite locally committed work.
+git merge --ff-only origin/main 2>&1 | ForEach-Object { Log "  $_" }
 if ($LASTEXITCODE -ne 0) {
-    Stop-Update "Could not update the local repository."
+    Stop-Update "Could not fast-forward the local repository. Review its history before updating."
 }
 
 # Restore protected files

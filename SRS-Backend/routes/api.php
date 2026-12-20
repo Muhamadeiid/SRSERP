@@ -45,6 +45,8 @@ Route::post('/auth/login', [AuthController::class, 'login'])->middleware('thrott
 // ── Authenticated (all roles) ─────────────────────────────────────────────────
 Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::class])->group(function () {
 
+    Route::get('/system/health', [\App\Http\Controllers\SystemHealthController::class, 'show']);
+
     // Incident reports: all users can submit; reviewers see and complete all reports.
     Route::get('/incident-reports', [IncidentReportController::class, 'index']);
     Route::post('/incident-reports', [IncidentReportController::class, 'store']);
