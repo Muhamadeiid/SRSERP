@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Employee;
 use App\Models\Notification;
 use App\Models\ReleaseNote;
+use App\Models\ReleaseNoteReceiver;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Str;
@@ -76,9 +77,11 @@ class ReleaseNoteRequesterTest extends TestCase
             'department' => 'admin', 'category' => 'White Collar',
         ]);
         $requester = $this->user('staff');
+        ReleaseNoteReceiver::create(['department' => 'cm', 'employee_id' => $receiver->id, 'name' => $receiver->name, 'title' => $receiver->position]);
+        ReleaseNoteReceiver::create(['department' => 'cm', 'name' => 'Visitor Name']);
         Sanctum::actingAs($requester);
 
-        $note = $this->postJson('/api/release-notes', ['items' => [
+        $note = $this->postJson('/api/release-notes', ['type' => 'cm', 'items' => [
             ['item_name' => 'O-ring', 'qty_requested' => 1, 'receiver_employee_id' => $receiver->id],
             ['item_name' => 'Bolt', 'qty_requested' => 2, 'receiver_name' => 'Visitor Name'],
         ]])->assertCreated()->json('data');
@@ -221,6 +224,40 @@ class ReleaseNoteRequesterTest extends TestCase
         $this->postJson("/api/release-notes/{$id}/action", ['action' => 'reject'])->assertStatus(422);
         $this->postJson("/api/release-notes/{$id}/action", ['action' => 'reject', 'remark' => 'Not in stock'])
             ->assertOk()->assertJsonPath('data.status', 'rejected')->assertJsonPath('data.store_remark', 'Not in stock');
+    }
+
+    public function test_receivers_are_limited_to_the_selected_department_and_hm_is_saved(): void
+    {
+        $employee = Employee::create(['name' => 'HM Receiver', 'position' => 'Technician', 'department' => 'hm', 'category' => 'White Collar']);
+        ReleaseNoteReceiver::create(['department' => 'hm', 'employee_id' => $employee->id, 'name' => $employee->name, 'title' => $employee->position]);
+        Sanctum::actingAs($this->user('staff'));
+
+        $this->postJson('/api/release-notes', ['type' => 'cm', 'items' => [
+            ['item_name' => 'Part', 'receiver_employee_id' => $employee->id],
+        ]])->assertUnprocessable();
+
+        $this->postJson('/api/release-notes', ['type' => 'hm', 'items' => [
+            ['item_name' => 'Part', 'receiver_employee_id' => $employee->id],
+        ]])->assertCreated()->assertJsonPath('data.type', 'hm')
+            ->assertJsonPath('data.items.0.receiver_name', 'HM Receiver');
+    }
+
+    public function test_only_admin_can_manage_receiver_lists(): void
+    {
+        Sanctum::actingAs($this->user('staff'));
+        $this->postJson('/api/release-note-receivers', ['department' => 'pm', 'name' => 'Manual Receiver'])->assertForbidden();
+
+        Sanctum::actingAs($this->user('admin'));
+        $id = $this->postJson('/api/release-note-receivers', [
+            'department' => 'pm', 'name' => 'Manual Receiver', 'title' => 'Technician',
+        ])->assertCreated()->json('data.id');
+
+        Sanctum::actingAs($this->user('staff'));
+        $this->getJson('/api/release-note-receivers')->assertOk()->assertJsonFragment(['name' => 'Manual Receiver']);
+        $this->deleteJson("/api/release-note-receivers/{$id}")->assertForbidden();
+
+        Sanctum::actingAs($this->user('admin'));
+        $this->deleteJson("/api/release-note-receivers/{$id}")->assertOk();
     }
 
     private function user(string $role): User

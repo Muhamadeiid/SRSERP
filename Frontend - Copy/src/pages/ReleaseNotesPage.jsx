@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import {
-  Boxes, Check, CheckCircle2, CircleDot, Package, ChevronLeft, ChevronRight, CircleDashed, ClipboardCheck, Download,
+  Boxes, Check, CheckCircle2, CircleDot, Package, ChevronLeft, ChevronRight, CircleDashed, ClipboardCheck, Download, Settings2,
   FileOutput, Inbox, Loader2, Plus, RotateCcw, Search, Send, Trash2, X, XCircle,
 } from 'lucide-react'
 import {
-  actOnReleaseNote, createReleaseNote, deleteReleaseNote, getInventorySpecialist,
-  getReleaseNote, getReleaseNotes, updateReleaseNote,
+  actOnReleaseNote, addReleaseNoteReceiver, createReleaseNote, deleteReleaseNote, deleteReleaseNoteReceiver, getInventorySpecialist,
+  getReleaseNote, getReleaseNoteReceivers, getReleaseNotes, updateReleaseNote,
 } from '../services/releaseNoteService'
 import { searchEmployees } from '../services/employeeService'
 import { generateReleaseNote } from '../utils/generateReleaseNote'
@@ -50,7 +50,7 @@ const FIELD_LABEL = {
   qty_released: 'Qty released', qty_returned: 'Qty returned', actual_qty: 'Actual Qty',
   check_type: 'Check type', receiver_name: 'Receiver', receiver_title: 'Receiver title',
   date: 'Date', trainset_asset_name: 'Trainset / Asset', work_order: 'Work order',
-  type: 'Type', plan_status: 'Status', over_plan_reason: 'Over-plan reason',
+  type: 'Department', plan_status: 'Status', over_plan_reason: 'Over-plan reason',
   store_remark: 'Store note', serial_no: 'SN', rotable_release: 'Return / final release',
 }
 
@@ -230,7 +230,7 @@ function TickBox({ checked, label, disabled, onClick }) {
   </button>
 }
 
-/** Trainset, work order, PM/CM and Plan/Over plan — shared by the requester and the store. */
+/** Trainset, work order, department and Plan/Over plan — shared by the requester and the store. */
 function JobDetails({ form, set, disabled = false, lead = null, trail = null, rotable = false }) {
   const tick = (group, value, label) => <TickBox
     key={value}
@@ -253,7 +253,7 @@ function JobDetails({ form, set, disabled = false, lead = null, trail = null, ro
     </label>
     <label><span className={labelClass}>Work order</span><input disabled={disabled} className={inputClass} maxLength={255} value={form.work_order} onChange={e => set('work_order', e.target.value)} /></label>
     {trail}
-    <div><span className={labelClass}>Type</span><div className="flex gap-4 pt-1">{tick('type', 'pm', 'PM')}{tick('type', 'cm', 'CM')}</div></div>
+    <div><span className={labelClass}>Department</span><div className="flex gap-4 pt-1">{tick('type', 'pm', 'PM')}{tick('type', 'cm', 'CM')}{tick('type', 'hm', 'HM')}</div></div>
     {rotable ? <>
       <div><span className={labelClass}>Status</span><div className="flex gap-4 pt-1"><TickBox checked label="Rotatable" disabled onClick={() => {}} /></div></div>
       <div className="md:col-span-2"><span className={labelClass}>Return or final release</span><div className="flex gap-4 pt-1">{tick('rotable_release', 'return', 'Return')}{tick('rotable_release', 'final', 'Final release')}</div></div>
@@ -389,8 +389,84 @@ function ReceiverPicker({ value, onPick }) {
   </div>
 }
 
+function ReceiverSelect({ department, item, receivers, disabled, onPick }) {
+  const options = receivers.filter(receiver => receiver.department === department)
+  const selected = options.find(receiver => item.receiver_employee_id
+    ? Number(receiver.employee_id) === Number(item.receiver_employee_id)
+    : !receiver.employee_id && receiver.name === item.receiver_name)
+  const legacy = item.receiver_name && !selected
+  return <select
+    className={gridInput}
+    disabled={disabled || !department}
+    value={selected?.id ?? (legacy ? 'legacy' : '')}
+    onChange={event => {
+      const receiver = options.find(option => String(option.id) === event.target.value)
+      onPick(receiver
+        ? { receiver_employee_id: receiver.employee_id || '', receiver_name: receiver.name, receiver_title: receiver.title || '' }
+        : { receiver_employee_id: '', receiver_name: '', receiver_title: '' })
+    }}
+  >
+    <option value="">{department ? 'Select receiver' : 'Select CM, PM or HM first'}</option>
+    {legacy && <option value="legacy">{item.receiver_name} (previous value)</option>}
+    {options.map(receiver => <option key={receiver.id} value={receiver.id}>{receiver.name}</option>)}
+  </select>
+}
+
+function ReceiverManager({ receivers, onChanged, onClose }) {
+  const [department, setDepartment] = useState('cm')
+  const [person, setPerson] = useState({ id: '', name: '', title: '' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const add = async event => {
+    event.preventDefault()
+    if (!person.name.trim()) return
+    setBusy(true); setError('')
+    try {
+      await addReleaseNoteReceiver({ department, employee_id: person.id || null, name: person.name.trim(), title: person.title?.trim() || null })
+      setPerson({ id: '', name: '', title: '' })
+      await onChanged()
+    } catch (err) {
+      setError(Object.values(err.response?.data?.errors || {}).flat()[0] || err.response?.data?.message || 'Could not add receiver.')
+    } finally { setBusy(false) }
+  }
+  const remove = async receiver => {
+    setBusy(true); setError('')
+    try { await deleteReleaseNoteReceiver(receiver.id); await onChanged() }
+    catch (err) { setError(err.response?.data?.message || 'Could not remove receiver.') }
+    finally { setBusy(false) }
+  }
+
+  return <div className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-black/40 p-3" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+    <div className="my-8 w-full max-w-xl rounded-md bg-white shadow-xl">
+      <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
+        <h2 className="text-lg font-bold text-secondary">Manage receivers</h2>
+        <button onClick={onClose} aria-label="Close" className="rounded p-1.5 hover:bg-neutral-100"><X className="h-5 w-5" /></button>
+      </div>
+      <div className="space-y-4 p-5">
+        <div className="flex gap-1 rounded-md border border-neutral-200 p-0.5">
+          {['cm', 'pm', 'hm'].map(value => <button key={value} onClick={() => { setDepartment(value); setPerson({ id: '', name: '', title: '' }) }} className={`flex-1 rounded px-3 py-2 text-sm font-semibold ${department === value ? 'bg-secondary text-white' : 'text-neutral-500 hover:bg-neutral-50'}`}>{value.toUpperCase()}</button>)}
+        </div>
+        {error && <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        <form onSubmit={add} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+          <label><span className={labelClass}>Employee or name</span><ReceiverPicker value={person.name} onPick={setPerson} /></label>
+          <label><span className={labelClass}>Title (manual name)</span><input className={inputClass} value={person.title || ''} disabled={!!person.id} onChange={event => setPerson(current => ({ ...current, title: event.target.value }))} /></label>
+          <button disabled={busy || !person.name.trim()} className="self-end rounded-md bg-primary px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Add</button>
+        </form>
+        <div className="max-h-80 overflow-y-auto rounded-md border border-neutral-200">
+          {receivers.filter(receiver => receiver.department === department).map(receiver => <div key={receiver.id} className="flex items-center gap-3 border-b border-neutral-100 px-3 py-2 last:border-0">
+            <span className="min-w-0 flex-1"><strong className="block truncate text-sm text-secondary">{receiver.name}</strong><small className="text-neutral-500">{receiver.title || 'No title'}{receiver.employee_id ? ' · Employee' : ' · Manual'}</small></span>
+            <button onClick={() => remove(receiver)} disabled={busy} title="Remove receiver" aria-label={`Remove ${receiver.name}`} className="rounded p-2 text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 className="h-4 w-4" /></button>
+          </div>)}
+          {!receivers.some(receiver => receiver.department === department) && <p className="px-3 py-6 text-center text-sm text-neutral-400">No receivers in this department yet</p>}
+        </div>
+      </div>
+    </div>
+  </div>
+}
+
 /** Stage 1 — the requesting engineer lists what they need. */
-function RequestModal({ note, kind: newKind = 'new', readOnly = false, onClose, onSaved }) {
+function RequestModal({ note, kind: newKind = 'new', receivers, readOnly = false, onClose, onSaved }) {
   const kind = note?.kind || newKind
   const rotable = kind === 'rotable'
   const user = useSelector(state => state.auth.user)
@@ -398,7 +474,12 @@ function RequestModal({ note, kind: newKind = 'new', readOnly = false, onClose, 
   // their own note until it is approved.
   const locked = readOnly || (Boolean(note) && !requesterCanEdit(note))
   const [job, setJob] = useState(() => jobDetailsOf(note))
-  const setJobField = (key, value) => setJob(current => ({ ...current, [key]: value }))
+  const setJobField = (key, value) => {
+    if (key === 'type' && value !== job.type) {
+      setItems(current => current.map(item => ({ ...item, receiver_employee_id: '', receiver_name: '', receiver_title: '' })))
+    }
+    setJob(current => ({ ...current, [key]: value }))
+  }
   const [items, setItems] = useState(() => (note?.items?.length
     ? note.items.map(item => ({ ...emptyItem(), ...item, unit: item.unit || '' }))
     : [emptyItem()]))
@@ -524,14 +605,7 @@ function RequestModal({ note, kind: newKind = 'new', readOnly = false, onClose, 
                   <td className="px-1 py-1">
                     {locked
                       ? <span className="px-2 text-sm">{twoNames(item.receiver_name) || '—'}</span>
-                      : <ReceiverPicker
-                        value={item.receiver_name}
-                        onPick={({ id, name, title }) => setItem(index, {
-                          receiver_employee_id: id,
-                          receiver_name: name,
-                          receiver_title: title ?? '',
-                        })}
-                      />}
+                      : <ReceiverSelect department={job.type} item={item} receivers={receivers} onPick={picked => setItem(index, picked)} />}
                   </td>
                   <td className="px-1 py-1">
                     {!locked && <button type="button" onClick={() => removeRow(index)} title="Remove" className="rounded p-1.5 text-neutral-300 hover:bg-red-50 hover:text-red-500"><Trash2 className="h-4 w-4" /></button>}
@@ -567,7 +641,7 @@ function RequestModal({ note, kind: newKind = 'new', readOnly = false, onClose, 
  * The `canFulfil` prop decides which controls are shown — store staff cannot
  * release or reject, they can only mark the note ready for approval.
  */
-function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
+function FulfilModal({ note, specialist, canFulfil, receivers, onClose, onSaved }) {
   const rotable = isRotable(note)
   const [form, setForm] = useState(() => ({
     date: String(note.date || '').slice(0, 10),
@@ -595,7 +669,9 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  const set = (key, value) => setForm(current => ({ ...current, [key]: value }))
+  const set = (key, value) => setForm(current => ({ ...current, [key]: value,
+    ...(key === 'type' && value !== current.type ? { items: current.items.map(item => ({ ...item, receiver_employee_id: '', receiver_name: '', receiver_title: '' })) } : {}),
+  }))
 
   const setItem = (index, patch) => setForm(current => ({
     ...current,
@@ -757,14 +833,7 @@ function FulfilModal({ note, specialist, canFulfil, onClose, onSaved }) {
                     <td className="px-1 py-1"><input className={gridInput} maxLength={100} value={item.check_type} onChange={e => setItem(index, { check_type: e.target.value })} /></td>
                   </>}
                 <td className="px-1 py-1">
-                  <ReceiverPicker
-                    value={item.receiver_name}
-                    onPick={({ id, name, title }) => setItem(index, {
-                      receiver_employee_id: id,
-                      receiver_name: name,
-                      ...(title === null ? {} : { receiver_title: title }),
-                    })}
-                  />
+                  <ReceiverSelect department={form.type} item={item} receivers={receivers} onPick={picked => setItem(index, picked)} />
                 </td>
                 <td className="px-1 py-1"><input className={gridInput} maxLength={255} value={item.receiver_title} onChange={e => setItem(index, { receiver_title: e.target.value })} /></td>
                 <td className="px-1 py-1 text-right">
@@ -872,6 +941,9 @@ export default function ReleaseNotesPage() {
   const [scope, setScope] = useState('all')
   const [fulfilling, setFulfilling] = useState(null)
   const [specialist, setSpecialist] = useState(null)
+  const [receivers, setReceivers] = useState([])
+  const [managingReceivers, setManagingReceivers] = useState(false)
+  const [receiversError, setReceiversError] = useState('')
 
   const load = useCallback(() => {
     let cancelled = false
@@ -904,6 +976,8 @@ export default function ReleaseNotesPage() {
 
   useEffect(load, [load])
   useEffect(() => { getInventorySpecialist().then(setSpecialist).catch(() => setSpecialist(null)) }, [])
+  const loadReceivers = useCallback(() => getReleaseNoteReceivers().then(data => { setReceivers(data); setReceiversError('') }), [])
+  useEffect(() => { loadReceivers().catch(() => setReceiversError('Could not load the receiver lists. Please refresh the page.')) }, [loadReceivers])
 
   const counts = useMemo(() => notes.reduce((acc, note) => {
     acc[note.status] = (acc[note.status] || 0) + 1
@@ -961,11 +1035,15 @@ export default function ReleaseNotesPage() {
                 : canViewTeam ? 'HM part requests and where they stand' : 'Your part requests and where they stand'} · SRS-INV-P01-F06
         </p>
       </div>
-      {(!canView || canFulfil) && tab === 'notes' && <button onClick={() => setChoosing(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-primary/90">
-        <Plus className="h-4 w-4" />Request parts
-      </button>}
+      <div className="flex flex-wrap gap-2">
+        {user?.role === 'admin' && <button onClick={() => setManagingReceivers(true)} className="inline-flex items-center gap-2 rounded-md border border-neutral-200 bg-white px-3 py-2.5 text-sm font-semibold text-secondary hover:bg-neutral-50"><Settings2 className="h-4 w-4" />Manage receivers</button>}
+        {(!canView || canFulfil) && tab === 'notes' && <button onClick={() => setChoosing(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-primary/90">
+          <Plus className="h-4 w-4" />Request parts
+        </button>}
+      </div>
     </div>
 
+    {receiversError && <p className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{receiversError}</p>}
     {canManageItems && <div className="mb-5 flex gap-1 border-b border-neutral-200">
       {tabButton('notes', 'Release notes', FileOutput)}
       {tabButton('items', 'Items list', Boxes)}
@@ -1002,7 +1080,7 @@ export default function ReleaseNotesPage() {
           >{label}</button>)}
         </div>
         <div className="flex rounded-md border border-neutral-200 bg-white p-0.5 text-xs font-semibold">
-          {[['', 'All types'], ['pm', 'PM'], ['cm', 'CM']].map(([key, label]) => <button
+          {[['', 'All departments'], ['pm', 'PM'], ['cm', 'CM'], ['hm', 'HM']].map(([key, label]) => <button
             key={label}
             onClick={() => setType(key)}
             className={`rounded px-3 py-1.5 ${type === key ? 'bg-secondary text-white' : 'text-neutral-500 hover:text-secondary'}`}
@@ -1088,9 +1166,11 @@ export default function ReleaseNotesPage() {
       onClose={() => setChoosing(false)}
       onPick={kind => { setChoosing(false); setNewKind(kind); setRequesting(null) }}
     />}
+    {managingReceivers && <ReceiverManager receivers={receivers} onChanged={loadReceivers} onClose={() => setManagingReceivers(false)} />}
     {requesting !== undefined && <RequestModal
       note={requesting}
       kind={newKind}
+      receivers={receivers}
       readOnly={(canView || canViewTeam) && !!requesting && requesting.created_by !== user?.id}
       onClose={() => setRequesting(undefined)}
       onSaved={() => { setRequesting(undefined); load() }}
@@ -1099,6 +1179,7 @@ export default function ReleaseNotesPage() {
       note={fulfilling}
       specialist={specialist}
       canFulfil={canFulfil}
+      receivers={receivers}
       onClose={() => setFulfilling(null)}
       onSaved={() => { setFulfilling(null); load() }}
     />}

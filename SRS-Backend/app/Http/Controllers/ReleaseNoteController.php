@@ -9,10 +9,12 @@ use App\Models\User;
 use App\Models\ReleaseNote;
 use App\Models\ReleaseNoteActivity;
 use App\Models\ReleaseNoteItem;
+use App\Models\ReleaseNoteReceiver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Release Note (SRS-INV-P01-F06).
@@ -156,6 +158,8 @@ class ReleaseNoteController extends Controller
             return response()->json(['success' => false, 'errors' => $v->errors()], 422);
         }
 
+        $this->validateReceivers($v->validated()['items'], $v->validated()['type'] ?? null);
+
         $user      = auth()->user();
         $requester = Employee::where('user_id', $user->id)->first(['id', 'name', 'position']);
 
@@ -237,6 +241,10 @@ class ReleaseNoteController extends Controller
         }
 
         $data = $v->validated();
+        if (array_key_exists('items', $data) || (array_key_exists('type', $data) && $data['type'] !== $releaseNote->type)) {
+            $department = array_key_exists('type', $data) ? $data['type'] : $releaseNote->type;
+            $this->validateReceivers($data['items'] ?? $releaseNote->items()->get()->toArray(), $department, $releaseNote);
+        }
 
         return DB::transaction(function () use ($releaseNote, $data, $fulfils, $prepares, $user) {
             $before = $this->snapshot($releaseNote);
@@ -428,7 +436,7 @@ class ReleaseNoteController extends Controller
             'rotable_release'       => 'nullable|in:return,final',
             'trainset_asset_name'   => 'nullable|string|max:255',
             'work_order'            => 'nullable|string|max:255',
-            'type'                  => 'nullable|in:pm,cm',
+            'type'                  => 'nullable|in:pm,cm,hm',
             'plan_status'           => 'nullable|in:plan,over_plan',
             'over_plan_reason'      => 'nullable|string|max:500',
         ];
@@ -456,7 +464,7 @@ class ReleaseNoteController extends Controller
     {
         return $this->itemRules() + [
             'date'                      => 'nullable|date',
-            'type'                      => 'nullable|in:pm,cm',
+            'type'                      => 'nullable|in:pm,cm,hm',
             'plan_status'               => 'nullable|in:plan,over_plan',
             'over_plan_reason'          => 'nullable|string|max:500',
             'rotable_release'           => 'nullable|in:return,final',
@@ -474,7 +482,7 @@ class ReleaseNoteController extends Controller
             'date'                => 'nullable|date',
             'trainset_asset_name' => 'nullable|string|max:255',
             'work_order'          => 'nullable|string|max:255',
-            'type'                => 'nullable|in:pm,cm',
+            'type'                => 'nullable|in:pm,cm,hm',
             'plan_status'         => 'nullable|in:plan,over_plan',
             'over_plan_reason'    => 'nullable|string|max:500',
             'rotable_release'     => 'nullable|in:return,final',
@@ -621,6 +629,38 @@ class ReleaseNoteController extends Controller
         }
 
         return $previous ? $previous->only(['receiver_employee_id', 'receiver_name', 'receiver_title']) : [];
+    }
+
+    private function validateReceivers(array $rows, ?string $department, ?ReleaseNote $note = null): void
+    {
+        $allowed = $department
+            ? ReleaseNoteReceiver::where('department', $department)->get()
+            : collect();
+        $previous = $note?->items()->get()->keyBy('no');
+
+        foreach ($rows as $index => $row) {
+            $employeeId = (int) ($row['receiver_employee_id'] ?? 0);
+            $name = trim((string) ($row['receiver_name'] ?? ''));
+            if (!$employeeId && $name === '') {
+                continue;
+            }
+
+            $old = $previous?->get($index + 1);
+            if ($old && $note->type === $department
+                && (int) $old->receiver_employee_id === $employeeId
+                && trim((string) $old->receiver_name) === $name) {
+                continue;
+            }
+
+            $listed = $allowed->contains(fn ($receiver) => $employeeId
+                ? (int) $receiver->employee_id === $employeeId
+                : !$receiver->employee_id && $receiver->name === $name);
+            if (!$listed) {
+                throw ValidationException::withMessages([
+                    "items.$index.receiver_name" => 'Select a receiver from the chosen department list.',
+                ]);
+            }
+        }
     }
 
     private function clearedApproval(): array

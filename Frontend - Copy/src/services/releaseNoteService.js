@@ -41,3 +41,12 @@ export const deleteReleaseNote = id =>
 /** The "Inventory Responsibility" signatory — the same person on every note. */
 export const getInventorySpecialist = () =>
   api.get('/release-notes/inventory-specialist').then(r => r.data?.data ?? null)
+
+export const getReleaseNoteReceivers = () =>
+  api.get('/release-note-receivers').then(r => r.data?.data ?? [])
+
+export const addReleaseNoteReceiver = payload =>
+  api.post('/release-note-receivers', payload).then(r => r.data?.data)
+
+export const deleteReleaseNoteReceiver = id =>
+  api.delete(`/release-note-receivers/${id}`).then(r => r.data)

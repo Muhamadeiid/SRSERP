@@ -35,6 +35,7 @@ use App\Http\Controllers\CalendarEventController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\IncidentReportController;
 use App\Http\Controllers\ReleaseNoteController;
+use App\Http\Controllers\ReleaseNoteReceiverController;
 use App\Http\Controllers\InventoryItemController;
 use Illuminate\Support\Facades\Route;
 
@@ -66,6 +67,9 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
     Route::delete('/inventory-items/{inventoryItem}', [InventoryItemController::class, 'destroy']);
 
     Route::get('/release-notes/inventory-specialist', [ReleaseNoteController::class, 'inventorySpecialist']);
+    Route::get('/release-note-receivers', [ReleaseNoteReceiverController::class, 'index']);
+    Route::post('/release-note-receivers', [ReleaseNoteReceiverController::class, 'store']);
+    Route::delete('/release-note-receivers/{receiver}', [ReleaseNoteReceiverController::class, 'destroy']);
     Route::get('/release-notes', [ReleaseNoteController::class, 'index']);
     Route::post('/release-notes', [ReleaseNoteController::class, 'store']);
     Route::get('/release-notes/{releaseNote}', [ReleaseNoteController::class, 'show']);
