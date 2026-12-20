@@ -84,12 +84,15 @@ class SecurityBoundariesTest extends TestCase
         return User::create(['name' => 'Security test', 'email' => uniqid('security-', true) . '@example.test', 'password' => bcrypt('test-only-password'), 'role' => $role, 'department' => 'admin', 'is_active' => true]);
     }
 
-    public function test_system_health_is_admin_only(): void
+    public function test_staff_cannot_read_system_health(): void
     {
         $staff = $this->user();
         $this->withToken($staff->createToken('staff')->plainTextToken)
             ->getJson('/api/system/health')->assertForbidden();
+    }
 
+    public function test_admin_can_read_system_health(): void
+    {
         $admin = $this->user('admin');
         $this->withToken($admin->createToken('admin')->plainTextToken)
             ->getJson('/api/system/health')->assertStatus(503)
