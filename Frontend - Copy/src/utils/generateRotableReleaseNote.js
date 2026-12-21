@@ -132,17 +132,18 @@ export async function buildRotableReleaseNoteDocx(note, templateBytes) {
   // appear only once the note is approved.
   const requester = note?.requested_by ?? note?.requestedBy ?? null
   const specialist = note?.inventory_specialist ?? note?.inventorySpecialist ?? null
+  const approver = note?.approver ?? null
   await fillSignatureRow(rows[R_REQUESTER], {
     name: note?.requested_by_name ?? requester?.name ?? '',
     title: note?.requested_by_title ?? requester?.position ?? '',
-    signature: requester?.e_signature,
+    signature: requester?.e_signature ?? note?.creator?.e_signature,
     date: note?.requested_by_date,
   }, images)
   if (note?.approved_at) {
     await fillSignatureRow(rows[R_INVENTORY], {
       name: note?.inventory_specialist_name ?? specialist?.name ?? '',
       title: note?.inventory_specialist_title ?? specialist?.position ?? '',
-      signature: specialist?.e_signature,
+      signature: approver?.e_signature || specialist?.e_signature,
       date: note?.inventory_specialist_date,
     }, images)
   }

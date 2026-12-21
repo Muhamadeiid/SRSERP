@@ -114,6 +114,7 @@ class ReleaseNoteRequesterTest extends TestCase
     public function test_engineer_then_material_controller_then_store(): void
     {
         $controller = $this->user('material_controller');
+        $controller->update(['e_signature' => 'data:image/png;base64,dGVzdA==']);
         $store = $this->user('store_staff');
         $engineer = $this->user('staff');
         Sanctum::actingAs($engineer);
@@ -131,7 +132,8 @@ class ReleaseNoteRequesterTest extends TestCase
         Sanctum::actingAs($controller);
         $this->postJson("/api/release-notes/{$id}/action", ['action' => 'approve'])
             ->assertOk()->assertJsonPath('data.status', 'approved')
-            ->assertJsonPath('data.inventory_specialist_name', $controller->name);
+            ->assertJsonPath('data.inventory_specialist_name', $controller->name)
+            ->assertJsonPath('data.approver.e_signature', 'data:image/png;base64,dGVzdA==');
         $this->assertTrue(Notification::where('user_id', $store->id)->where('type', 'release_note_to_issue')->exists());
 
         Sanctum::actingAs($store);
