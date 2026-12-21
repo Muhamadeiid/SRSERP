@@ -31,6 +31,9 @@ use Illuminate\Validation\ValidationException;
  *               When the Material Controller is away the store may issue
  *               before the approval so work does not stop; the approval is
  *               then given afterwards on the released note.
+ *   4. ADD      Once approved, more items can be added to the same note as an
+ *               addition (batch) with its own approval and issue.
+ *   5. CLOSE    When the train leaves, the visit is closed and locked.
  *
  * Every edit and step is written to release_note_activities so everyone
  * viewing the note sees who did what and when. The Word file can be
@@ -47,7 +50,7 @@ class ReleaseNoteController extends Controller
         'items',
         'items.receiver:id,name,position',
         'batches.items',
-        'batches.approver:id,name,e_signature',
+        'batches.approver:id,name',
         'activities.user:id,name,role',
     ];
 
@@ -229,7 +232,9 @@ class ReleaseNoteController extends Controller
             || ($prepares && in_array($releaseNote->status, ['pending', 'approved'], true))
             || ($owns && $this->requesterCanEdit($releaseNote));
 
-        if (in_array($releaseNote->status, ['released', 'closed'], true)) {
+        // Once issued, only the approvers still edit (returned quantities);
+        // a closed visit is locked for everyone.
+        if ($releaseNote->status === 'closed') {
             $canEdit = false;
         }
 
@@ -249,15 +254,24 @@ class ReleaseNoteController extends Controller
 
         $data = $v->validated();
         if ($releaseNote->approved_at && array_key_exists('items', $data)) {
-            $approvedRows = $releaseNote->items()->whereNull('release_note_batch_id')->orderBy('no')->get();
+            // Approved lines cannot be changed or added to. Before the issue the
+            // store may still drop a line that is not in stock, so what comes
+            // back must be the approved lines in order, possibly fewer.
+            $approvedRows = $releaseNote->items()->whereNull('release_note_batch_id')->orderBy('no')->get()->values();
             $submittedRows = collect($data['items'])->filter(fn ($row) => trim((string) ($row['item_name'] ?? '')) !== '')->values();
-            $changed = $submittedRows->count() !== $approvedRows->count();
-            foreach ($submittedRows as $index => $row) {
-                $old = $approvedRows->get($index);
-                if (!$old || trim($row['item_name']) !== $old->item_name
-                    || (float) ($row['qty_requested'] ?? 0) !== (float) ($old->qty_requested ?? 0)
-                    || ($row['unit'] ?? null) !== $old->unit) {
+            $sameLine = fn ($row, $old) => trim($row['item_name']) === trim((string) $old->item_name)
+                && (float) ($row['qty_requested'] ?? 0) === (float) ($old->qty_requested ?? 0)
+                && ($row['unit'] ?? null) === $old->unit;
+            $position = 0;
+            $changed = $submittedRows->isEmpty()
+                || ($releaseNote->status === 'released' && $submittedRows->count() !== $approvedRows->count());
+            foreach ($submittedRows as $row) {
+                while ($position < $approvedRows->count() && !$sameLine($row, $approvedRows[$position])) {
+                    $position++;
+                }
+                if ($position++ >= $approvedRows->count()) {
                     $changed = true;
+                    break;
                 }
             }
             if ($changed) {
@@ -336,6 +350,10 @@ class ReleaseNoteController extends Controller
                 return response()->json(['success' => false, 'message' => 'Write the reason before rejecting.'], 422);
             }
 
+            if ($action === 'reject' && $note->batches()->where('status', 'released')->exists()) {
+                return response()->json(['success' => false, 'message' => 'Items of an addition were already issued on this note, so it cannot be rejected.'], 422);
+            }
+
             $changes = $remark ? ['store_remark' => $remark] : [];
             switch ($action) {
                 case 'approve':
@@ -352,6 +370,10 @@ class ReleaseNoteController extends Controller
                     break;
                 case 'reject':
                     $changes += ['status' => 'rejected', 'decided_at' => now()] + $this->clearedApproval();
+                    // Additions wait with the note: they are decided again
+                    // only after the note itself is approved again.
+                    $note->batches()->where('status', 'approved')
+                        ->update(['status' => 'pending', 'approved_by' => null, 'approved_at' => null]);
                     break;
                 case 'release':
                     $changes += ['status' => 'released', 'released_at' => now(), 'released_by' => $user->id];
@@ -404,7 +426,7 @@ class ReleaseNoteController extends Controller
         if ((int) $releaseNote->created_by !== (int) $user->id && !$this->canFulfil($user)) {
             return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
         }
-        $data = $request->validate(['items' => 'required|array|min:1'] + array_intersect_key(
+        $data = $request->validate(['items' => 'required|array|min:1', 'type' => 'nullable|in:pm,cm,hm'] + array_intersect_key(
             $this->requesterRules(), array_flip([
                 'items.*.item_name', 'items.*.unit', 'items.*.qty_requested', 'items.*.inventory_item_id',
                 'items.*.receiver_employee_id', 'items.*.receiver_name', 'items.*.receiver_title', 'items.*.serial_no',
@@ -415,6 +437,12 @@ class ReleaseNoteController extends Controller
             $note = ReleaseNote::whereKey($releaseNote->id)->lockForUpdate()->firstOrFail();
             if (!in_array($note->status, ['approved', 'released'], true) || !$note->approved_at) {
                 return response()->json(['success' => false, 'message' => 'Additional items require an approved, open release note.'], 422);
+            }
+            // A note raised without a department gets it from the first
+            // addition, so a receiver can be chosen.
+            if (!$note->type && !empty($data['type'])) {
+                $note->update(['type' => $data['type']]);
+                $this->log($note, $user, 'edited', ['field' => 'type', 'before' => null, 'after' => $data['type']]);
             }
             $this->validateReceivers($data['items'], $note->type, $note);
             $batch = ReleaseNoteBatch::create([
@@ -445,11 +473,12 @@ class ReleaseNoteController extends Controller
     public function actOnBatch(Request $request, ReleaseNote $releaseNote, ReleaseNoteBatch $batch): JsonResponse
     {
         $data = $request->validate([
-            'action' => 'required|in:approve,reject,release',
+            'action' => 'required|in:approve,reject,release,return',
             'remark' => 'nullable|string|max:500',
-            'items' => 'required_if:action,release|array',
+            'items' => 'required_if:action,release,return|array',
             'items.*.id' => 'required_with:items|integer',
             'items.*.qty_released' => 'required_if:action,release|numeric|min:0',
+            'items.*.qty_returned' => 'required_if:action,return|numeric|min:0',
         ]);
         $user = auth()->user();
 
@@ -458,6 +487,9 @@ class ReleaseNoteController extends Controller
             $current = ReleaseNoteBatch::whereKey($batch->id)->lockForUpdate()->firstOrFail();
             if ($current->release_note_id !== $note->id || $note->status === 'closed') {
                 return response()->json(['success' => false, 'message' => 'This batch is not open on this note.'], 422);
+            }
+            if (!in_array($note->status, ['approved', 'released'], true) || !$note->approved_at) {
+                return response()->json(['success' => false, 'message' => 'The release note itself must be approved before its additions.'], 422);
             }
             $action = $data['action'];
             if ($action === 'approve' || $action === 'reject') {
@@ -471,24 +503,42 @@ class ReleaseNoteController extends Controller
                     ? ['status' => 'approved', 'approved_by' => $user->id, 'approved_at' => now()]
                     : ['status' => 'rejected', 'rejected_by' => $user->id, 'rejected_at' => now(), 'remark' => $data['remark']]);
             } else {
-                if (!$this->canPrepare($user) || $current->status !== 'approved') {
+                if ($action === 'release' && (!$this->canPrepare($user) || $current->status !== 'approved')) {
                     return response()->json(['success' => false, 'message' => 'Only an approved batch can be issued by the store.'], 403);
+                }
+                if ($action === 'return' && (!$this->canFulfil($user) || $current->status !== 'released')) {
+                    return response()->json(['success' => false, 'message' => 'Only the Material Controller can record returns on an issued batch.'], 403);
                 }
                 $items = $current->items()->get()->keyBy('id');
                 if (count($data['items'] ?? []) !== $items->count()
                     || count(array_unique(array_column($data['items'] ?? [], 'id'))) !== $items->count()) {
-                    throw ValidationException::withMessages(['items' => 'Provide an issued quantity for every item in this batch.']);
+                    throw ValidationException::withMessages(['items' => 'Provide a quantity for every item in this batch.']);
                 }
                 foreach ($data['items'] ?? [] as $row) {
                     $item = $items->get((int) $row['id']);
                     if (!$item) throw ValidationException::withMessages(['items' => 'An item does not belong to this batch.']);
+                    if ($action === 'return') {
+                        if ((float) $row['qty_returned'] > (float) $item->qty_released) {
+                            throw ValidationException::withMessages(['items' => "Returned quantity of {$item->item_name} is more than what was issued."]);
+                        }
+                        if ((float) $row['qty_returned'] !== (float) $item->qty_returned) {
+                            $this->log($note, $user, 'edited', ['field' => 'qty_returned', 'before' => $item->qty_returned, 'after' => $row['qty_returned']], $item->no);
+                        }
+                        $item->update(['qty_returned' => $row['qty_returned'], 'actual_qty' => (float) $item->qty_released - (float) $row['qty_returned']]);
+                        continue;
+                    }
                     $item->update(['qty_released' => $row['qty_released'], 'qty_returned' => 0, 'actual_qty' => $row['qty_released']]);
                 }
-                $current->update(['status' => 'released', 'released_by' => $user->id, 'released_at' => now()]);
+                if ($action === 'release') {
+                    $current->update(['status' => 'released', 'released_by' => $user->id, 'released_at' => now()]);
+                }
             }
-            $this->log($note, $user, ['approve' => 'batch_approved', 'reject' => 'batch_rejected', 'release' => 'batch_released'][$action], ['batch_no' => $current->batch_no]);
-            Notification::resolveFor('release_note_batch_id', $current->id);
-            DB::afterCommit(fn () => $this->notifyBatchParties($note, $current, $user, $action));
+            if ($action !== 'return') {
+                $this->log($note, $user, ['approve' => 'batch_approved', 'reject' => 'batch_rejected', 'release' => 'batch_released'][$action],
+                    array_filter(['batch_no' => $current->batch_no, 'remark' => $action === 'reject' ? $data['remark'] : null]));
+                Notification::resolveFor('release_note_batch_id', $current->id);
+                DB::afterCommit(fn () => $this->notifyBatchParties($note, $current, $user, $action));
+            }
             return response()->json(['success' => true, 'data' => $note->fresh(self::RELATIONS)]);
         });
     }
@@ -514,16 +564,20 @@ class ReleaseNoteController extends Controller
     private function notifyBatchParties(ReleaseNote $note, ReleaseNoteBatch $batch, User $actor, string $action): void
     {
         try {
-            $title = "Release Note {$note->prn_number} - addition {$batch->batch_no}";
-            $body = "{$actor->name} {$action} addition {$batch->batch_no}.";
+            $done = ['submitted' => 'submitted', 'approve' => 'approved', 'reject' => 'rejected', 'release' => 'issued'][$action];
+            $title = "Release Note {$note->prn_number} — addition {$batch->batch_no} {$done}";
+            $body = "{$actor->name} {$done} addition {$batch->batch_no}"
+                . ($action === 'reject' && $batch->remark ? ": {$batch->remark}" : '') . '.';
             if ($action === 'submitted') {
                 $ids = User::where('role', 'material_controller')->where('is_active', true)->pluck('id');
                 $specialist = self::resolveInventorySpecialist();
                 if ($specialist?->user_id) $ids->push($specialist->user_id);
-            } elseif ($action === 'approve') {
-                $ids = User::where('role', 'store_staff')->where('is_active', true)->pluck('id');
             } else {
-                $ids = collect([$note->created_by]);
+                // The engineer hears about every decision, the store about what to issue.
+                $ids = collect([$note->created_by, $batch->requested_by])->filter();
+                if ($action === 'approve') {
+                    $ids = $ids->merge(User::where('role', 'store_staff')->where('is_active', true)->pluck('id'));
+                }
             }
             foreach ($ids->unique()->reject(fn ($id) => (int) $id === (int) $actor->id) as $id) {
                 Notification::notifyUser((int) $id, "release_note_batch_{$action}", $title, $body,
@@ -766,6 +820,13 @@ class ReleaseNoteController extends Controller
 
             ReleaseNoteItem::create($attributes);
         }
+
+        // Additions keep following the original lines on the form.
+        foreach ($note->items()->whereNotNull('release_note_batch_id')->orderBy('no')->orderBy('id')->get() as $item) {
+            if ((int) $item->no !== ++$no) {
+                $item->update(['no' => $no]);
+            }
+        }
     }
 
     /**
@@ -800,7 +861,7 @@ class ReleaseNoteController extends Controller
         $allowed = $department
             ? ReleaseNoteReceiver::where('department', $department)->get()
             : collect();
-        $previous = $note?->items()->get()->keyBy('no');
+        $previous = $note && $note->type === $department ? $note->items()->get() : collect();
 
         foreach ($rows as $index => $row) {
             $employeeId = (int) ($row['receiver_employee_id'] ?? 0);
@@ -809,10 +870,10 @@ class ReleaseNoteController extends Controller
                 continue;
             }
 
-            $old = $previous?->get($index + 1);
-            if ($old && $note->type === $department
-                && (int) $old->receiver_employee_id === $employeeId
-                && trim((string) $old->receiver_name) === $name) {
+            // Someone already on this note stays valid even if they have since
+            // left the department list.
+            if ($previous->contains(fn ($old) => (int) $old->receiver_employee_id === $employeeId
+                && trim((string) $old->receiver_name) === $name)) {
                 continue;
             }
 
@@ -962,7 +1023,7 @@ class ReleaseNoteController extends Controller
         }
 
         $items = [];
-        foreach ($note->items()->orderBy('no')->get() as $item) {
+        foreach ($note->items()->whereNull('release_note_batch_id')->orderBy('no')->get() as $item) {
             $row = [];
             foreach (self::ITEM_FIELDS as $field) {
                 $row[$field] = $item->getAttribute($field);

@@ -164,9 +164,10 @@ function signatureCell(signature, width) {
 
 export async function generateReleaseNote(note) {
   if (note?.kind === 'rotable') return generateRotableReleaseNote(note)
-  const issuedBatchIds = new Set((note?.batches ?? []).filter(batch => batch.status === 'released').map(batch => batch.id))
+  // An addition joins the form once it is approved, after the original lines
+  const approvedBatchIds = new Set((note?.batches ?? []).filter(batch => ['approved', 'released'].includes(batch.status)).map(batch => batch.id))
   const items = (Array.isArray(note?.items) ? note.items : [])
-    .filter(item => !item.release_note_batch_id || issuedBatchIds.has(item.release_note_batch_id))
+    .filter(item => !item.release_note_batch_id || approvedBatchIds.has(item.release_note_batch_id))
   const requester = note?.requested_by ?? note?.requestedBy ?? null
   const specialist = note?.inventory_specialist ?? note?.inventorySpecialist ?? null
 

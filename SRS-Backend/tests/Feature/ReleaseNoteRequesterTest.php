@@ -307,6 +307,99 @@ class ReleaseNoteRequesterTest extends TestCase
         ])->assertUnprocessable();
     }
 
+    public function test_additions_wait_while_the_note_is_rejected_and_follow_the_original_lines(): void
+    {
+        [$requester, $approver, $store, $id] = $this->approvedNote(['One', 'Two']);
+        Sanctum::actingAs($requester);
+        $batch = $this->postJson("/api/release-notes/{$id}/batches", [
+            'type' => 'cm', 'items' => [['item_name' => 'Added', 'qty_requested' => 2]],
+        ])->assertCreated()->assertJsonPath('data.type', 'cm')->json('data.batches.0');
+        $url = "/api/release-notes/{$id}/batches/{$batch['id']}/action";
+
+        Sanctum::actingAs($approver);
+        $this->postJson($url, ['action' => 'approve'])->assertOk();
+        $this->assertSame(1, Notification::where('user_id', $requester->id)->where('type', 'release_note_batch_approve')->count());
+        $this->assertSame(1, Notification::where('user_id', $store->id)->where('type', 'release_note_batch_approve')->count());
+        $this->assertStringContainsString('approved addition 1.', Notification::where('user_id', $requester->id)
+            ->where('type', 'release_note_batch_approve')->value('body'));
+
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'reject', 'remark' => 'Wrong train'])
+            ->assertOk()->assertJsonPath('data.batches.0.status', 'pending');
+        $this->postJson($url, ['action' => 'approve'])->assertUnprocessable();
+        $this->postJson($url, ['action' => 'release', 'items' => [['id' => $batch['items'][0]['id'], 'qty_released' => 2]]])
+            ->assertUnprocessable();
+
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'reopen'])->assertOk();
+        Sanctum::actingAs($requester);
+        $this->putJson("/api/release-notes/{$id}", ['items' => [['item_name' => 'One'], ['item_name' => 'Two'], ['item_name' => 'Three']]])
+            ->assertOk();
+        $this->assertSame(['One', 'Two', 'Three', 'Added'], ReleaseNote::find($id)->items()->orderBy('no')->pluck('item_name')->all());
+        $this->assertSame([1, 2, 3, 4], ReleaseNote::find($id)->items()->orderBy('no')->pluck('no')->map(fn ($no) => (int) $no)->all());
+    }
+
+    public function test_the_store_may_drop_an_approved_line_but_not_change_or_add_one(): void
+    {
+        [, $approver, $store, $id] = $this->approvedNote(['One', 'Two', 'Three']);
+        $line = fn (string $name, $qty = 1) => ['item_name' => $name, 'qty_requested' => $qty, 'qty_released' => 1];
+
+        Sanctum::actingAs($store);
+        $url = "/api/release-notes/{$id}";
+        $this->putJson($url, ['items' => [$line('One'), $line('Two', 5), $line('Three')]])->assertUnprocessable();
+        $this->putJson($url, ['items' => [$line('One'), $line('Two'), $line('Three'), $line('Four')]])->assertUnprocessable();
+        $this->putJson($url, ['items' => [$line('Three'), $line('One')]])->assertUnprocessable();
+        $this->putJson($url, ['items' => []])->assertUnprocessable();
+        $this->putJson($url, ['items' => [$line('One'), $line('Three')]])->assertOk()->assertJsonCount(2, 'data.items');
+        $this->postJson("{$url}/action", ['action' => 'release'])->assertOk();
+
+        // After the issue: returned quantities only, and only by the approvers.
+        $returned = ['items' => [$line('One') + ['qty_returned' => 1, 'actual_qty' => 0], $line('Three')]];
+        $this->putJson($url, $returned)->assertForbidden();
+        Sanctum::actingAs($approver);
+        $this->putJson($url, ['items' => [$line('One')]])->assertUnprocessable();
+        $this->putJson($url, $returned)->assertOk()->assertJsonPath('data.items.0.qty_returned', 1);
+
+        $this->postJson("{$url}/close")->assertOk();
+        $this->putJson($url, $returned)->assertForbidden();
+        $this->deleteJson($url)->assertUnprocessable();
+    }
+
+    public function test_returns_can_be_recorded_on_an_issued_addition(): void
+    {
+        [$requester, $approver, $store, $id] = $this->approvedNote(['One']);
+        Sanctum::actingAs($requester);
+        $batch = $this->postJson("/api/release-notes/{$id}/batches", ['items' => [['item_name' => 'Added', 'qty_requested' => 3]]])
+            ->assertCreated()->json('data.batches.0');
+        $url = "/api/release-notes/{$id}/batches/{$batch['id']}/action";
+        $item = $batch['items'][0]['id'];
+
+        Sanctum::actingAs($approver);
+        $this->postJson($url, ['action' => 'return', 'items' => [['id' => $item, 'qty_returned' => 1]]])->assertForbidden();
+        $this->postJson($url, ['action' => 'approve'])->assertOk();
+        Sanctum::actingAs($store);
+        $this->postJson($url, ['action' => 'release', 'items' => [['id' => $item, 'qty_released' => 3]]])->assertOk();
+        $this->postJson($url, ['action' => 'return', 'items' => [['id' => $item, 'qty_returned' => 1]]])->assertForbidden();
+
+        Sanctum::actingAs($approver);
+        $this->postJson($url, ['action' => 'return', 'items' => [['id' => $item, 'qty_returned' => 4]]])->assertUnprocessable();
+        $this->postJson($url, ['action' => 'return', 'items' => [['id' => $item, 'qty_returned' => 1]]])->assertOk()
+            ->assertJsonPath('data.batches.0.items.0.qty_returned', 1)->assertJsonPath('data.batches.0.items.0.actual_qty', 2);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'reject', 'remark' => 'Late'])->assertUnprocessable();
+    }
+
+    /** @return array{0: User, 1: User, 2: User, 3: int} requester, approver, store keeper, note id */
+    private function approvedNote(array $names): array
+    {
+        $people = [$this->user('staff'), $this->user('material_controller'), $this->user('store_staff')];
+        Sanctum::actingAs($people[0]);
+        $id = $this->postJson('/api/release-notes', [
+            'items' => array_map(fn ($name) => ['item_name' => $name, 'qty_requested' => 1], $names),
+        ])->assertCreated()->json('data.id');
+        Sanctum::actingAs($people[1]);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'approve'])->assertOk();
+
+        return [...$people, $id];
+    }
+
     private function user(string $role): User
     {
         $suffix = Str::lower(Str::random(10));

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import {
-  ClipboardList, Eye, Loader2, Pencil, Plus, RefreshCw, Search, X, Package,
+  ClipboardList, Copy, Eye, Loader2, Pencil, Plus, RefreshCw, Search, X, Package,
   Layers, Hourglass, CheckCircle2, BadgeCheck, PackageCheck, MapPin,
 } from 'lucide-react'
 import { cleanPrfNumber, getPrf, getPrfs, PRF_STATUS_LABELS, PRF_STATUS_STYLES } from '../services/prfService'
@@ -271,6 +271,13 @@ export default function MyPrfRequestsPage() {
                             className="grid h-8 w-8 place-items-center rounded-lg border border-neutral-200 bg-white text-neutral-500 transition hover:border-primary hover:text-primary disabled:opacity-60">
                             {previewingId === request.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
                           </button>
+                          {String(request.requested_by) === String(user?.id) && (
+                            <button onClick={() => navigate(`/purchase-request/new?duplicate=${request.id}`)} title="Duplicate as a new request"
+                              aria-label={`Duplicate ${cleanPrfNumber(request.prf_number)}`}
+                              className="grid h-8 w-8 place-items-center rounded-lg border border-neutral-200 bg-white text-neutral-500 transition hover:border-primary hover:text-primary">
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           {canEdit && (
                             <button onClick={() => navigate(`/purchase-request/${request.id}/edit`)} title="Edit request"
                               className="grid h-8 w-8 place-items-center rounded-lg border border-neutral-200 bg-white text-neutral-500 transition hover:border-primary hover:text-primary">

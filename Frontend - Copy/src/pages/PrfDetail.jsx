@@ -618,9 +618,9 @@ export default function PrfDetail() {
             {(prf.approvals ?? []).filter(a => a.comment).map(a => (
               <div key={a.id} className="px-4 py-3 flex items-start gap-3">
                 <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                  { approved: 'bg-green-50 text-green-600', rescheduled: 'bg-amber-50 text-amber-600' }[a.action] ?? 'bg-red-50 text-red-600'
+                  { approved: 'bg-green-50 text-green-600', rescheduled: 'bg-amber-50 text-amber-600', superseded: 'bg-amber-50 text-amber-600' }[a.action] ?? 'bg-red-50 text-red-600'
                 }`}>
-                  {a.action === 'approved' ? <Check className="w-3 h-3" /> : a.action === 'rescheduled' ? <CalendarClock className="w-3 h-3" /> : <X className="w-3 h-3" />}
+                  {a.action === 'approved' ? <Check className="w-3 h-3" /> : ['rescheduled', 'superseded'].includes(a.action) ? <CalendarClock className="w-3 h-3" /> : <X className="w-3 h-3" />}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-bold text-secondary-700">

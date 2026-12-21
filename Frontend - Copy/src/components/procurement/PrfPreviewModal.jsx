@@ -26,7 +26,11 @@ const approvalStages = [
 ]
 
 export default function PrfPreviewModal({ prf, onClose, onOpen }) {
-  const approvals = Object.fromEntries((prf.approvals ?? []).filter(a => a.action === 'approved').map(a => [a.role, a]))
+  const approvals = {}
+  for (const a of prf.approvals ?? []) {
+    if (a.action === 'approved') approvals[a.role] = a
+    if (a.action === 'superseded') delete approvals[a.role]
+  }
   if (approvals.ehs && !approvals.ehs_manager) approvals.ehs_manager = approvals.ehs
 
   return (

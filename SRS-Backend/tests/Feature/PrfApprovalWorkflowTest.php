@@ -132,7 +132,7 @@ class PrfApprovalWorkflowTest extends TestCase
         $this->putJson("/api/procurement/prfs/{$prfId}", [
             'date' => now()->toDateString(),
             'delivery_location' => 'Katamya',
-            'material_category' => ['Others'],
+            'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Unauthorized edit', 'quantity' => 1]],
         ])->assertForbidden();
 
@@ -198,7 +198,7 @@ class PrfApprovalWorkflowTest extends TestCase
         $this->postJson('/api/procurement/prfs', [
             'date' => '2026-10-26',
             'delivery_location' => 'Kozzika',
-            'material_category' => ['Others'],
+            'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Contact test item', 'quantity' => 1]],
         ])->assertCreated()
             ->assertJsonPath('data.requester_email', 'employee@company.example')
@@ -265,7 +265,7 @@ class PrfApprovalWorkflowTest extends TestCase
             'requested_by' => $requester->id,
             'date' => '2097-01-01',
             'delivery_location' => 'Kozzika',
-            'material_category' => ['Others'],
+            'material_category' => ['Components and Parts'],
             'status' => 'pending_procurement',
         ]);
         PrfItem::create([
@@ -276,7 +276,7 @@ class PrfApprovalWorkflowTest extends TestCase
         $payload = [
             'date' => '2097-01-01',
             'delivery_location' => 'Kozzika',
-            'material_category' => ['Others'],
+            'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Procurement edit', 'quantity' => 2, 'unit' => 'pcs', 'ehs_requirements' => 'No EHS Required']],
         ];
 
@@ -289,6 +289,31 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($depotManager);
         $this->putJson("/api/procurement/prfs/{$prf->id}", $payload)
             ->assertOk()->assertJsonPath('data.items.0.description', 'Depot edit');
+    }
+
+    public function test_procurement_editing_an_approved_prf_sends_it_back_to_the_depot_manager(): void
+    {
+        $prf = Prf::create([
+            'prf_number' => 'PRF-EG1-2097-0103',
+            'requested_by' => $this->user('staff')->id,
+            'date' => '2097-01-01',
+            'delivery_location' => 'Kozzika',
+            'material_category' => ['Components and Parts'],
+            'status' => 'approved',
+        ]);
+        PrfItem::create(['prf_id' => $prf->id, 'sn' => 1, 'description' => 'Bolt M6', 'quantity' => 1, 'unit' => 'pcs']);
+
+        Sanctum::actingAs($this->user('procurement'));
+        $this->putJson("/api/procurement/prfs/{$prf->id}", [
+            'date' => '2097-01-01',
+            'delivery_location' => 'Kozzika',
+            'material_category' => ['Components and Parts'],
+            'items' => [['description' => 'Bolt M8', 'quantity' => 2, 'unit' => 'pcs']],
+        ])->assertOk()->assertJsonPath('data.status', 'pending_depot');
+        $this->assertDatabaseHas('prf_approvals', ['prf_id' => $prf->id, 'action' => 'superseded']);
+
+        Sanctum::actingAs($this->user('depot_manager'));
+        $this->postJson("/api/procurement/prfs/{$prf->id}/approve")->assertOk()->assertJsonPath('data.status', 'approved');
     }
 
     public function test_ehs_can_only_update_safety_requirements_during_ehs_stage(): void
@@ -332,15 +357,15 @@ class PrfApprovalWorkflowTest extends TestCase
 
         $first = Prf::create([
             'prf_number' => 'PRF-EG1-2098-0401', 'requested_by' => $requester->id,
-            'date' => '2098-01-01', 'material_category' => ['Others'], 'status' => 'approved',
+            'date' => '2098-01-01', 'material_category' => ['Components and Parts'], 'status' => 'approved',
         ]);
         $deleted = Prf::create([
             'prf_number' => 'PRF-EG1-2098-0402', 'requested_by' => $requester->id,
-            'date' => '2098-01-02', 'material_category' => ['Others'], 'status' => 'approved',
+            'date' => '2098-01-02', 'material_category' => ['Components and Parts'], 'status' => 'approved',
         ]);
         $later = Prf::create([
             'prf_number' => 'PRF-EG1-2098-0403', 'requested_by' => $requester->id,
-            'date' => '2098-01-03', 'material_category' => ['Others'], 'status' => 'approved',
+            'date' => '2098-01-03', 'material_category' => ['Components and Parts'], 'status' => 'approved',
         ]);
 
         Sanctum::actingAs($admin);

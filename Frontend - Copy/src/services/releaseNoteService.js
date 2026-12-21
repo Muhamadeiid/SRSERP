@@ -31,8 +31,8 @@ export const createReleaseNote = payload =>
 export const updateReleaseNote = (id, payload) =>
   api.put(`/release-notes/${id}`, payload).then(r => r.data?.data)
 
-export const addReleaseNoteBatch = (id, items) =>
-  api.post(`/release-notes/${id}/batches`, { items }).then(r => r.data?.data)
+export const addReleaseNoteBatch = (id, items, type = null) =>
+  api.post(`/release-notes/${id}/batches`, { items, ...(type ? { type } : {}) }).then(r => r.data?.data)
 
 export const actOnReleaseNoteBatch = (id, batchId, action, payload = {}) =>
   api.post(`/release-notes/${id}/batches/${batchId}/action`, { action, ...payload }).then(r => r.data?.data)
