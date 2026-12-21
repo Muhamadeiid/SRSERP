@@ -67,6 +67,7 @@ export default function PrfNewPage() {
   const [addedTemplates, setAddedTemplates] = useState(new Set())
   const [loading, setLoading] = useState(Boolean(sourceId))
   const [editingRequester, setEditingRequester] = useState(null)
+  const [otherCategory, setOtherCategory] = useState('')
 
   useEffect(() => {
     if (!sourceId) return
@@ -88,7 +89,8 @@ export default function PrfNewPage() {
         const permissions = Array.isArray(user?.permissions) ? user.permissions : []
         const canStageEdit = user?.role === 'admin'
           ? ['pending_material', 'pending_procurement', 'pending_ehs', 'pending_depot'].includes(prf.status)
-          : (prf.status === 'pending_material' && permissions.includes('prf.approve_material'))
+          : (['procurement', 'purchasing'].includes(user?.role) && !['rejected', 'cancelled', 'rescheduled'].includes(prf.status))
+            || (prf.status === 'pending_material' && permissions.includes('prf.approve_material'))
             || (prf.status === 'pending_procurement' && permissions.includes('prf.approve_procurement'))
             || (prf.status === 'pending_depot' && permissions.includes('prf.approve_depot'))
         if (!rescheduleFromId && !isRequester && !canStageEdit) {
@@ -96,6 +98,9 @@ export default function PrfNewPage() {
           return
         }
         setEditingRequester(prf.requester ?? null)
+        const categories = Array.isArray(prf.material_category) ? prf.material_category : []
+        const customCategory = categories.find(cat => !MATERIAL_CATEGORIES.includes(cat)) ?? ''
+        setOtherCategory(customCategory)
         setForm({
           prf_number: rescheduleFromId ? '' : (prf.prf_number ?? ''),
           // A rescheduled PRF starts from the suggested date; the requester can change it
@@ -106,8 +111,9 @@ export default function PrfNewPage() {
           requester_email: prf.requester_email ?? user?.company_email ?? '',
           notes: prf.notes ?? '',
           notes_images: prf.notes_images?.length ? prf.notes_images : (prf.notes_image ? [prf.notes_image] : []),
-          material_category: prf.material_category ?? [],
+          material_category: categories.map(cat => cat === customCategory ? 'Others' : cat),
           items: (prf.items ?? []).map(item => ({
+            id: item.id,
             description: item.description ?? '',
             technical_specifications: item.technical_specifications ?? '',
             quantity: String(item.quantity ?? ''),
@@ -207,10 +213,18 @@ export default function PrfNewPage() {
       setErr('Please select at least one Material Category')
       return
     }
+    if (form.material_category.includes('Others') && !otherCategory.trim()) {
+      setErr('Please enter the custom Material Category')
+      return
+    }
 
     setSaving(true)
     try {
-      const payload = { ...form, items }
+      const payload = {
+        ...form,
+        material_category: form.material_category.map(cat => cat === 'Others' ? otherCategory.trim() : cat),
+        items,
+      }
       if (!payload.prf_number?.trim()) delete payload.prf_number
       if (rescheduledFrom) payload.rescheduled_from_id = rescheduledFrom.id
       const res = isEditing ? await updatePrf(id, payload) : await createPrf(payload)
@@ -306,10 +320,15 @@ export default function PrfNewPage() {
                 }`}>
                 <input type="checkbox" checked={form.material_category.includes(cat)}
                   onChange={() => toggleCat(cat)} className="w-3.5 h-3.5 accent-primary" />
-                {cat}{cat === 'Others' ? ': ………………' : ''}
+                {cat}
               </label>
             ))}
           </div>
+          {form.material_category.includes('Others') && (
+            <input value={otherCategory} onChange={e => setOtherCategory(e.target.value)}
+              aria-label="Custom material category" placeholder="Enter material category"
+              maxLength={100} className={`${INPUT} mt-2`} required />
+          )}
         </div>
 
         {/* ── Quick Add Templates (appears when categories are selected) ── */}

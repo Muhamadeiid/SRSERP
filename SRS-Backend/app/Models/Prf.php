@@ -29,6 +29,9 @@ class Prf extends Model
         'completed_by',
         'closed_at',
         'closed_by',
+        'reapproval_return_status',
+        'igi_confirmed_at',
+        'igi_confirmed_by',
         'reschedule_date',
         'reschedule_reason',
         'rescheduled_by',
@@ -43,6 +46,7 @@ class Prf extends Model
         'notes_images'      => 'array',
         'completed_at'      => 'datetime',
         'closed_at'         => 'datetime',
+        'igi_confirmed_at'  => 'datetime',
         'reschedule_date'   => 'date:Y-m-d',
         'rescheduled_at'    => 'datetime',
     ];
@@ -55,6 +59,11 @@ class Prf extends Model
     public function closer()
     {
         return $this->belongsTo(User::class, 'closed_by');
+    }
+
+    public function igiConfirmer()
+    {
+        return $this->belongsTo(User::class, 'igi_confirmed_by');
     }
 
     public function rescheduler()
@@ -86,7 +95,7 @@ class Prf extends Model
 
     public function approvals()
     {
-        return $this->hasMany(PrfApproval::class)->orderBy('acted_at');
+        return $this->hasMany(PrfApproval::class)->orderBy('id');
     }
 
     public function purchaseOrder()

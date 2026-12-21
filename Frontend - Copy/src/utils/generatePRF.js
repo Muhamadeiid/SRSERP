@@ -301,7 +301,10 @@ function fillTopInfo(tbl, prf) {
 }
 
 function fillCategories(tbl, prf) {
-  const selected = new Set((Array.isArray(prf?.material_category) ? prf.material_category : []).map(normalize))
+  const categories = Array.isArray(prf?.material_category) ? prf.material_category : []
+  const selected = new Set(categories.map(normalize))
+  const known = new Set(Object.values(CATEGORY_ALIASES).flat().map(normalize))
+  const custom = categories.find(category => !known.has(normalize(category)))
   Array.from(tbl.getElementsByTagNameNS(NS.w, 'sdt')).forEach(sdt => {
     const p = sdt.parentNode
     const label = Array.from(p.getElementsByTagNameNS(NS.w, 't'))
@@ -310,12 +313,17 @@ function fillCategories(tbl, prf) {
       .split(':')[0]
     const key = normalize(label)
     const aliases = CATEGORY_ALIASES[key] || [label]
-    const on = aliases.some(a => selected.has(normalize(a)))
+    const on = aliases.some(a => selected.has(normalize(a))) || (key === 'others' && Boolean(custom))
 
     const checked = sdt.getElementsByTagNameNS(NS.w14, 'checked')[0]
     if (checked) checked.setAttributeNS(NS.w14, 'w14:val', on ? '1' : '0')
     const glyph = sdt.getElementsByTagNameNS(NS.w, 't')[0]
     if (glyph) glyph.textContent = on ? '☒' : '☐'
+    if (key === 'others' && custom) {
+      const texts = Array.from(p.getElementsByTagNameNS(NS.w, 't')).filter(t => !sdt.contains(t))
+      const labelIndex = texts.findIndex(t => /Others\s*:/i.test(t.textContent ?? ''))
+      texts.slice(labelIndex + 1).forEach((t, index) => { t.textContent = index === 0 ? custom : '' })
+    }
   })
 }
 
@@ -409,8 +417,8 @@ async function fillApprovals(tbl, prf, images) {
   const approvals = Array.isArray(prf?.approvals) ? prf.approvals : []
   const approved = (...roles) => {
     for (const role of roles) {
-      const a = approvals.find(x => x.role === role && x.action === 'approved')
-      if (a) return a
+      const latest = approvals.filter(x => x.role === role).at(-1)
+      if (latest?.action === 'approved') return latest
     }
     return null
   }

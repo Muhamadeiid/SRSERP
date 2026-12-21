@@ -39,6 +39,8 @@ export const cancelPrf    = (id)            => request(`/procurement/prfs/${id}/
 export const deletePrf    = (id)            => request(`/procurement/prfs/${id}`,             { method: 'DELETE' })
 export const completePrf  = (id)            => request(`/procurement/prfs/${id}/complete`,   { method: 'POST' })
 export const closePrf     = (id)            => request(`/procurement/prfs/${id}/close`,      { method: 'POST' })
+export const setPrfIgiConfirmation = (id, confirmed) =>
+  request(`/procurement/prfs/${id}/igi-confirmation`, { method: 'POST', body: JSON.stringify({ confirmed }) })
 export const reopenPrf    = (id)            => request(`/procurement/prfs/${id}/reopen`,     { method: 'POST' })
 
 // Roles that mark an approved PRF as Completed (PO approved) and then Closed (goods in the store)

@@ -154,6 +154,7 @@ class PrfController extends Controller
             'activities.actor:id,name,role',
             'completer:id,name,role',
             'closer:id,name,role',
+            'igiConfirmer:id,name,role',
             'rescheduler:id,name,role',
             'rescheduledFrom:id,prf_number,reschedule_date,reschedule_reason',
             'resubmission:id,prf_number,rescheduled_from_id,status',
@@ -200,8 +201,8 @@ class PrfController extends Controller
             'delivery_contact'              => 'nullable|string|max:255',
             'requester_phone'               => 'nullable|string|max:50',
             'requester_email'               => 'nullable|email|max:255',
-            'material_category'             => 'required|array|min:1',
-            'material_category.*'           => ['required', 'string', Rule::in(self::MATERIAL_CATEGORIES)],
+            'material_category'             => 'required|array|min:1|max:8',
+            'material_category.*'           => ['required', 'string', 'max:100'],
             'notes'                         => 'nullable|string|max:2000',
             'notes_image'                   => self::NOTES_IMAGE_RULE,
             'notes_images'                  => 'nullable|array|max:' . self::MAX_NOTES_IMAGES,
@@ -216,6 +217,7 @@ class PrfController extends Controller
             'rescheduled_from_id'           => 'nullable|integer|exists:prfs,id',
         ]);
 
+        $this->validateMaterialCategories($v, $request);
         if ($v->fails()) {
             return response()->json(['success' => false, 'errors' => $v->errors()], 422);
         }
@@ -306,13 +308,14 @@ class PrfController extends Controller
             'delivery_contact'              => 'nullable|string|max:255',
             'requester_phone'               => 'nullable|string|max:50',
             'requester_email'               => 'nullable|email|max:255',
-            'material_category'             => 'required|array|min:1',
-            'material_category.*'           => ['required', 'string', Rule::in(self::MATERIAL_CATEGORIES)],
+            'material_category'             => 'required|array|min:1|max:8',
+            'material_category.*'           => ['required', 'string', 'max:100'],
             'notes'                         => 'nullable|string|max:2000',
             'notes_image'                   => self::NOTES_IMAGE_RULE,
             'notes_images'                  => 'nullable|array|max:' . self::MAX_NOTES_IMAGES,
             'notes_images.*'                => array_merge(['required'], array_slice(self::NOTES_IMAGE_RULE, 1)),
             'items'                         => 'required|array|min:1',
+            'items.*.id'                    => 'nullable|integer',
             'items.*.description'           => 'required|string|max:500',
             'items.*.technical_specifications' => 'nullable|string|max:2000',
             'items.*.quantity'              => 'required|numeric|min:0.01',
@@ -321,6 +324,7 @@ class PrfController extends Controller
             'items.*.required_by_date'      => 'nullable|date',
         ]);
 
+        $this->validateMaterialCategories($v, $request);
         if ($v->fails()) {
             return response()->json(['success' => false, 'errors' => $v->errors()], 422);
         }
@@ -348,10 +352,15 @@ class PrfController extends Controller
                 ...$this->notesImages($data),
             ]);
 
-            $lockedPrf->items()->delete();
+            $existingItems = $lockedPrf->items()->get()->keyBy('id');
+            $keptIds = [];
             foreach ($data['items'] as $i => $row) {
-                PrfItem::create([
-                    'prf_id'                   => $lockedPrf->id,
+                $itemId = $row['id'] ?? null;
+                if ($itemId !== null && !$existingItems->has((int) $itemId)) {
+                    throw ValidationException::withMessages(['items' => 'An item does not belong to this PRF.']);
+                }
+                $item = $itemId !== null ? $existingItems->get((int) $itemId) : null;
+                $values = [
                     'sn'                       => $i + 1,
                     'description'              => $row['description'],
                     'technical_specifications' => $row['technical_specifications'] ?? null,
@@ -359,19 +368,61 @@ class PrfController extends Controller
                     'unit'                     => $row['unit'] ?? 'pcs',
                     'ehs_requirements'         => $row['ehs_requirements'] ?? null,
                     'required_by_date'         => $row['required_by_date'] ?? null,
-                ]);
+                ];
+                if ($item) {
+                    if (in_array($item->id, $keptIds, true)) {
+                        throw ValidationException::withMessages(['items' => 'The same item was submitted twice.']);
+                    }
+                    $item->update($values);
+                    $keptIds[] = $item->id;
+                } else {
+                    $keptIds[] = PrfItem::create(['prf_id' => $lockedPrf->id] + $values)->id;
+                }
+            }
+
+            $removedIds = $existingItems->keys()->diff($keptIds)->values();
+            if ($removedIds->isNotEmpty()) {
+                $referenced = \App\Models\PurchaseOrderItem::whereIn('prf_item_id', $removedIds)->exists()
+                    || \App\Models\ProcurementQuotationItem::whereIn('prf_item_id', $removedIds)->exists();
+                if ($referenced) {
+                    throw ValidationException::withMessages(['items' => 'An item linked to a quotation or PO cannot be removed.']);
+                }
+                $lockedPrf->items()->whereIn('id', $removedIds)->delete();
             }
 
             $lockedPrf->refresh()->load('items');
             $changes = $this->describePrfChanges($before, $this->prfSnapshot($lockedPrf));
             if ($changes !== []) {
+                $needsDepotReview = in_array($user->role, ['procurement', 'purchasing'], true)
+                    && in_array($lockedPrf->status, ['approved', 'completed', 'closed'], true);
+                if ($needsDepotReview) {
+                    $fromStatus = $lockedPrf->status;
+                    $lockedPrf->update([
+                        'status' => 'pending_depot',
+                        'reapproval_return_status' => $fromStatus,
+                    ]);
+                    PrfApproval::create([
+                        'prf_id' => $lockedPrf->id,
+                        'role' => 'depot_manager',
+                        'action' => 'superseded',
+                        'approver_id' => $user->id,
+                        'comment' => 'Procurement changed the approved PRF.',
+                        'acted_at' => now(),
+                    ]);
+                    $changes['fields']['status'] = ['from' => $fromStatus, 'to' => 'pending_depot'];
+                }
                 PrfActivity::create([
                     'prf_id' => $lockedPrf->id,
                     'actor_id' => $user->id,
                     'action' => 'updated',
                     'changes' => $changes,
                 ]);
-                if ($lockedPrf->requested_by !== $user->id) {
+                if ($needsDepotReview) {
+                    Notification::resolveFor('prf_id', $lockedPrf->id);
+                    $this->notifyDepotReapproval($lockedPrf, $user);
+                } elseif (in_array($user->role, ['procurement', 'purchasing'], true)) {
+                    $this->notifyDepotReapproval($lockedPrf, $user);
+                } elseif ($lockedPrf->requested_by !== $user->id) {
                     Notification::notifyUser(
                         $lockedPrf->requested_by,
                         'prf_updated',
@@ -497,6 +548,34 @@ class PrfController extends Controller
     public function close(Prf $prf): JsonResponse
     {
         return $this->changeCompletion($prf, ['completed' => 'closed'], 'Only a completed PRF can be closed');
+    }
+
+    public function setIgiConfirmation(Request $request, Prf $prf): JsonResponse
+    {
+        $user = auth()->user();
+        abort_unless(in_array($user->role, ['admin', 'depot_manager', 'procurement', 'purchasing'], true), 403);
+        $confirmed = $request->validate(['confirmed' => 'required|boolean'])['confirmed'];
+
+        return DB::transaction(function () use ($prf, $user, $confirmed) {
+            $lockedPrf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
+            if ($lockedPrf->status !== 'closed') {
+                return response()->json(['message' => 'Only a closed PRF can be marked as IGI done.'], 422);
+            }
+            $wasConfirmed = $lockedPrf->igi_confirmed_at !== null;
+            if ($wasConfirmed !== (bool) $confirmed) {
+                $lockedPrf->update([
+                    'igi_confirmed_at' => $confirmed ? now() : null,
+                    'igi_confirmed_by' => $confirmed ? $user->id : null,
+                ]);
+                PrfActivity::create([
+                    'prf_id' => $lockedPrf->id,
+                    'actor_id' => $user->id,
+                    'action' => $confirmed ? 'igi_confirmed' : 'igi_unconfirmed',
+                    'changes' => ['fields' => ['igi_confirmed' => ['from' => $wasConfirmed, 'to' => (bool) $confirmed]]],
+                ]);
+            }
+            return response()->json(['success' => true, 'data' => $lockedPrf->fresh()]);
+        });
     }
 
     // POST /procurement/prfs/{prf}/reopen — one step back, for a mistake:
@@ -633,14 +712,18 @@ class PrfController extends Controller
                 'acted_at'    => now(),
             ]);
 
-            $lockedPrf->update(['status' => $stage['next']]);
+            $nextStatus = $stage['next'];
+            if ($lockedPrf->status === 'pending_depot' && $lockedPrf->reapproval_return_status) {
+                $nextStatus = $lockedPrf->reapproval_return_status;
+            }
+            $lockedPrf->update(['status' => $nextStatus, 'reapproval_return_status' => null]);
 
             // Clear this stage's "awaiting approval" alerts, then hand over.
             Notification::resolveFor('prf_id', $lockedPrf->id);
-            if ($stage['next'] === 'approved') {
+            if (in_array($nextStatus, ['approved', 'completed', 'closed'], true)) {
                 $this->notifyRequesterFinalApproved($lockedPrf, $user);
             } else {
-                $this->notifyStageApprovers($lockedPrf, $stage['next']);
+                $this->notifyStageApprovers($lockedPrf, $nextStatus);
             }
 
             return response()->json([
@@ -860,6 +943,25 @@ class PrfController extends Controller
         return !empty($stage['permission']) && $user->hasPermission($stage['permission']);
     }
 
+    private function validateMaterialCategories($validator, Request $request): void
+    {
+        $validator->after(function ($validator) use ($request) {
+            $categories = $request->input('material_category');
+            if (!is_array($categories)) return;
+            if (in_array('Others', $categories, true)) {
+                $validator->errors()->add('material_category', 'Enter a custom category name instead of Others.');
+            }
+            $custom = array_filter($categories, fn ($category) => is_string($category)
+                && !in_array($category, self::MATERIAL_CATEGORIES, true));
+            if (count(array_filter($categories, fn ($category) => is_string($category) && trim($category) === '')) > 0) {
+                $validator->errors()->add('material_category', 'Category names cannot be blank.');
+            }
+            if (count($custom) > 1 || count($categories) !== count(array_unique(array_filter($categories, 'is_string')))) {
+                $validator->errors()->add('material_category', 'Select standard categories and at most one custom category, without duplicates.');
+            }
+        });
+    }
+
     private function requesterCanModify(Prf $prf): bool
     {
         return $prf->requested_by === auth()->id()
@@ -871,6 +973,10 @@ class PrfController extends Controller
     {
         if ($this->requesterCanModify($prf)) {
             return true;
+        }
+
+        if (in_array($user->role, ['procurement', 'purchasing'], true)) {
+            return !in_array($prf->status, ['rejected', 'cancelled', 'rescheduled'], true);
         }
 
         if ($user->isAdmin()) {
@@ -1027,6 +1133,23 @@ class PrfController extends Controller
                 }
             }
         }
+    }
+
+    private function notifyDepotReapproval(Prf $prf, User $editor): void
+    {
+        $message = $prf->status === 'pending_depot'
+            ? "{$editor->name} changed this PRF. Please review and approve it again."
+            : "{$editor->name} changed this PRF. It will reach you after the current approval stages.";
+        User::where('role', 'depot_manager')->where('is_active', true)->pluck('id')->each(
+            fn ($id) => Notification::notifyUser(
+                $id,
+                'prf_pending',
+                "PRF changed — {$prf->prf_number}",
+                $message,
+                ['prf_id' => $prf->id, 'path' => "/purchase-request/{$prf->id}"],
+                true
+            )
+        );
     }
 
     private function notifyFutureStageApprovers(Prf $prf): void

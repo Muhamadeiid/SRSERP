@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSelector } from 'react-redux'
 import {
   Search, Download, RefreshCw, FileSpreadsheet, ShoppingCart, BadgeCheck, PackageCheck,
   Hourglass, CheckCircle2, Layers, X, ChevronDown, ChevronRight, Package,
 } from 'lucide-react'
 import { saveAs } from 'file-saver'
-import { getPrfs, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
+import { getPrfs, setPrfIgiConfirmation, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
 import { ageLabel, initials, STATUS_DOT, isPending } from '../components/procurement/prfListUi'
 
 const fmtShort = (d) =>
@@ -32,6 +33,7 @@ const VALID_STATUSES = new Set([
 ])
 
 export default function PrfMasterList() {
+  const { user } = useSelector(s => s.auth)
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -43,6 +45,7 @@ export default function PrfMasterList() {
     return VALID_STATUSES.has(requested) ? requested : 'all'
   })
   const [search,  setSearch]  = useState('')
+  const [markingIgi, setMarkingIgi] = useState(null)
 
   // Keep dashboard deep-links and browser back/forward navigation in sync with
   // the selected status tab.
@@ -114,6 +117,7 @@ export default function PrfMasterList() {
       { header: 'Items',      key: 'items',     width: 8  },
       { header: 'Categories', key: 'cats',      width: 30 },
       { header: 'Status',     key: 'status',    width: 18 },
+      { header: 'IGI Done',   key: 'igi',       width: 12 },
     ]
 
     exportRows.forEach((p, i) => {
@@ -125,6 +129,7 @@ export default function PrfMasterList() {
         items:  p.items?.length ?? 0,
         cats:   Array.isArray(p.material_category) ? p.material_category.join(', ') : '',
         status: PRF_STATUS_LABELS[p.status] || p.status,
+        igi: p.igi_confirmed_at ? 'Yes' : 'No',
       })
     })
 
@@ -190,6 +195,18 @@ export default function PrfMasterList() {
   ]
 
   const open = p => navigate(`/procurement/${p.id}`)
+  const canMarkIgi = ['admin', 'depot_manager', 'procurement', 'purchasing'].includes(user?.role)
+  const toggleIgi = async p => {
+    setMarkingIgi(p.id)
+    try {
+      const res = await setPrfIgiConfirmation(p.id, !p.igi_confirmed_at)
+      setPrfs(current => current.map(row => row.id === p.id ? { ...row, ...res.data } : row))
+    } catch (e) {
+      setErr(e.message || 'Could not update IGI marker')
+    } finally {
+      setMarkingIgi(null)
+    }
+  }
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6">
@@ -306,7 +323,8 @@ export default function PrfMasterList() {
 
       <Section id="prf-closed" icon={PackageCheck} title="Closed PRFs" subtitle="The goods have reached the store"
         accent="violet" rows={closedRows} loading={loading} err={err}
-        onExport={() => exportExcel(closedRows, 'closed')} emptyText="No closed PRFs yet" onOpen={open} />
+        onExport={() => exportExcel(closedRows, 'closed')} emptyText="No closed PRFs yet" onOpen={open}
+        onIgiToggle={canMarkIgi ? toggleIgi : null} markingIgi={markingIgi} showIgi />
     </div>
   )
 }
@@ -316,7 +334,7 @@ const SECTION_ACCENTS = {
   violet: { icon: 'bg-violet-100 text-violet-700', badge: 'bg-violet-50 text-violet-700 border-violet-200' },
 }
 
-function Section({ id, icon: Icon, title, subtitle, accent, rows, loading, err, onExport, emptyText, onOpen }) {
+function Section({ id, icon: Icon, title, subtitle, accent, rows, loading, err, onExport, emptyText, onOpen, onIgiToggle, markingIgi, showIgi }) {
   const [openSection, setOpenSection] = useState(true)
   const a = SECTION_ACCENTS[accent]
   return (
@@ -339,12 +357,12 @@ function Section({ id, icon: Icon, title, subtitle, accent, rows, loading, err, 
           <Download className="h-3.5 w-3.5" /> Export Excel
         </button>
       </div>
-      {openSection && <div className="border-t border-neutral-100"><PrfTable rows={rows} loading={loading} err={err} emptyText={emptyText} onOpen={onOpen} /></div>}
+      {openSection && <div className="border-t border-neutral-100"><PrfTable rows={rows} loading={loading} err={err} emptyText={emptyText} onOpen={onOpen} onIgiToggle={onIgiToggle} markingIgi={markingIgi} showIgi={showIgi} /></div>}
     </section>
   )
 }
 
-function PrfTable({ rows, loading, err, emptyText, onOpen }) {
+function PrfTable({ rows, loading, err, emptyText, onOpen, onIgiToggle, markingIgi, showIgi = false }) {
   if (loading) {
     return (
       <div className="animate-pulse divide-y divide-neutral-50 px-5">
@@ -375,7 +393,7 @@ function PrfTable({ rows, loading, err, emptyText, onOpen }) {
       <table className="w-full min-w-[860px] text-xs">
         <thead>
           <tr className="border-b border-neutral-100 bg-neutral-50/70">
-            {[['#', 'w-12 text-center'], ['PRF Number', ''], ['Requester', ''], ['Date', ''], ['Items', 'text-center'], ['Categories', ''], ['Status', ''], ['', 'w-8']].map(([h, cls]) => (
+            {[['#', 'w-12 text-center'], ['PRF Number', ''], ['Requester', ''], ['Date', ''], ['Items', 'text-center'], ['Categories', ''], ['Status', ''], ...(showIgi ? [['IGI', 'text-center']] : []), ['', 'w-8']].map(([h, cls]) => (
               <th key={h || 'go'} className={`px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-neutral-400 ${cls}`}>{h}</th>
             ))}
           </tr>
@@ -424,6 +442,16 @@ function PrfTable({ rows, loading, err, emptyText, onOpen }) {
                     {PRF_STATUS_LABELS[p.status] || p.status}
                   </span>
                 </td>
+                {showIgi && <td className="px-4 py-3 text-center">
+                  <button type="button" aria-label={`IGI completed for ${cleanPrfNumber(p.prf_number)}`}
+                    aria-pressed={Boolean(p.igi_confirmed_at)}
+                    title={p.igi_confirmed_at ? 'IGI marked as done; click to undo' : 'Mark IGI as done'}
+                    disabled={!onIgiToggle || markingIgi === p.id}
+                    onClick={e => { e.stopPropagation(); onIgiToggle?.(p) }}
+                    className={`inline-grid h-7 w-7 place-items-center rounded border transition-colors disabled:cursor-default ${p.igi_confirmed_at ? 'border-green-500 bg-green-500 text-white' : 'border-neutral-300 bg-white text-neutral-300 hover:border-green-400'}`}>
+                    <CheckCircle2 className="h-4 w-4" />
+                  </button>
+                </td>}
                 <td className="px-2 py-3 text-neutral-300">
                   <ChevronRight className="h-4 w-4 transition group-hover:translate-x-0.5 group-hover:text-primary" />
                 </td>
