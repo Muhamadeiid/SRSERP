@@ -40,7 +40,18 @@ Set-Location $bd
 # Never discard server-side edits or move a diverged checkout without review.
 $dirty = git status --porcelain --untracked-files=no
 if ($LASTEXITCODE -ne 0) { Stop-Update "Could not inspect the repository." }
-if ($dirty) { Stop-Update "Tracked local changes exist. Review them before updating; no files were changed." }
+if ($dirty) {
+    $generated = @('Frontend - Copy/package-lock.json', 'SRS-Backend/public/favicon.ico')
+    $unexpected = @($dirty | Where-Object {
+        $_ -ne ' M "Frontend - Copy/package-lock.json"' -and $_ -ne ' M SRS-Backend/public/favicon.ico'
+    })
+    if ($unexpected.Count -gt 0) {
+        Stop-Update "Tracked local changes exist outside generated files. Review them before updating; no files were changed."
+    }
+    git stash push -m "srs-update generated files $(Get-Date -Format yyyyMMdd-HHmmss)" -- $generated 2>&1 | ForEach-Object { Log "  $_" }
+    if ($LASTEXITCODE -ne 0) { Stop-Update "Could not preserve generated file changes in Git stash." }
+    Log "Generated file changes saved in Git stash before updating."
+}
 
 # Backup .env and machine_lock in case git does something surprising
 $snapEnv = "$env:TEMP\srs.env.snap"
@@ -167,9 +178,9 @@ if ($frontendNeeded) {
         $env:PATH = "$nodeDir;$env:PATH"
         Set-Location $frontend
         Log "Synchronizing frontend packages..."
-        & $npm install --no-audit --no-fund 2>&1 | Select-Object -Last 10 | ForEach-Object { Log "  $_" }
+        & $npm ci --no-audit --no-fund 2>&1 | Select-Object -Last 10 | ForEach-Object { Log "  $_" }
         if ($LASTEXITCODE -ne 0) {
-            Log "ERROR: npm install failed; frontend build will not run."
+            Log "ERROR: npm ci failed; frontend build will not run."
         } else {
             $env:VITE_API_URL = '/api'
             $env:VITE_API_BASE = '/api'
