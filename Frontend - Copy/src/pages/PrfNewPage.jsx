@@ -43,7 +43,8 @@ export default function PrfNewPage() {
   // ?reschedule=ID — submit a rescheduled PRF again, starting from its content
   const [searchParams] = useSearchParams()
   const rescheduleFromId = isEditing ? null : searchParams.get('reschedule')
-  const sourceId = id || rescheduleFromId
+  const duplicateId = isEditing ? null : searchParams.get('duplicate')
+  const sourceId = id || rescheduleFromId || duplicateId
   const [rescheduledFrom, setRescheduledFrom] = useState(null)
 
   const canSetPrfNumber = user?.role === 'admin' || ['procurement', 'purchasing'].includes(user?.role)
@@ -93,40 +94,40 @@ export default function PrfNewPage() {
             || (prf.status === 'pending_material' && permissions.includes('prf.approve_material'))
             || (prf.status === 'pending_procurement' && permissions.includes('prf.approve_procurement'))
             || (prf.status === 'pending_depot' && permissions.includes('prf.approve_depot'))
-        if (!rescheduleFromId && !isRequester && !canStageEdit) {
+        if (!rescheduleFromId && !duplicateId && !isRequester && !canStageEdit) {
           navigate(`/purchase-request/${prf.id}`, { replace: true })
           return
         }
-        setEditingRequester(prf.requester ?? null)
+        setEditingRequester(duplicateId ? null : (prf.requester ?? null))
         const categories = Array.isArray(prf.material_category) ? prf.material_category : []
         const customCategory = categories.find(cat => !MATERIAL_CATEGORIES.includes(cat)) ?? ''
         setOtherCategory(customCategory)
         setForm({
-          prf_number: rescheduleFromId ? '' : (prf.prf_number ?? ''),
+          prf_number: rescheduleFromId || duplicateId ? '' : (prf.prf_number ?? ''),
           // A rescheduled PRF starts from the suggested date; the requester can change it
-          date: String((rescheduleFromId ? (prf.reschedule_date ?? today()) : prf.date) ?? '').slice(0, 10),
+          date: String(duplicateId ? today() : (rescheduleFromId ? (prf.reschedule_date ?? today()) : prf.date) ?? '').slice(0, 10),
           delivery_location: LEGACY_DELIVERY_LOCATIONS[prf.delivery_location] ?? prf.delivery_location ?? '',
           delivery_contact: prf.delivery_contact ?? '',
-          requester_phone: prf.requester_phone ?? '',
-          requester_email: prf.requester_email ?? user?.company_email ?? '',
+          requester_phone: duplicateId ? (user?.mobile_number ?? '') : (prf.requester_phone ?? ''),
+          requester_email: duplicateId ? (user?.company_email ?? '') : (prf.requester_email ?? user?.company_email ?? ''),
           notes: prf.notes ?? '',
-          notes_images: prf.notes_images?.length ? prf.notes_images : (prf.notes_image ? [prf.notes_image] : []),
+          notes_images: duplicateId ? [] : (prf.notes_images?.length ? prf.notes_images : (prf.notes_image ? [prf.notes_image] : [])),
           material_category: categories.map(cat => cat === customCategory ? 'Others' : cat),
           items: (prf.items ?? []).map(item => ({
-            id: item.id,
+            ...(duplicateId ? {} : { id: item.id }),
             description: item.description ?? '',
             technical_specifications: item.technical_specifications ?? '',
             quantity: String(item.quantity ?? ''),
             unit: item.unit ?? 'pcs',
             ehs_requirements: item.ehs_requirements === 'SDS' ? 'SDS' : 'No EHS Required',
-            required_by_date: item.required_by_date ? String(item.required_by_date).slice(0, 10) : '',
+            required_by_date: duplicateId ? '' : (item.required_by_date ? String(item.required_by_date).slice(0, 10) : ''),
           })),
         })
       })
       .catch(e => setErr(e.message || 'Failed to load purchase request'))
       .finally(() => active && setLoading(false))
     return () => { active = false }
-  }, [sourceId, rescheduleFromId, navigate, user?.company_email, user?.id, user?.role, user?.permissions])
+  }, [sourceId, rescheduleFromId, duplicateId, navigate, user?.company_email, user?.mobile_number, user?.id, user?.role, user?.permissions])
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 

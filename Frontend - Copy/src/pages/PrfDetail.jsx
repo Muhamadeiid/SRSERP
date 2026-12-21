@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   Loader2, X, Check, Printer, ArrowLeft, FileText, MessageSquare,
-  CheckCircle, XCircle, Clock, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck, PackageCheck, CalendarClock,
+  CheckCircle, XCircle, Clock, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck, PackageCheck, CalendarClock, Copy,
 } from 'lucide-react'
 import {
   getPrf, approvePrf, rejectPrf, reschedulePrf, updatePrfNumber, cancelPrf, deletePrf, completePrf, closePrf, reopenPrf,
@@ -303,6 +303,10 @@ export default function PrfDetail() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button onClick={() => navigate(`/purchase-request/new?duplicate=${prf.id}`)} disabled={busy}
+            className="flex items-center gap-2 px-3 py-2 bg-white border border-neutral-200 text-secondary text-xs font-bold rounded-lg hover:border-primary hover:text-primary disabled:opacity-50">
+            <Copy className="w-3.5 h-3.5" /> Duplicate
+          </button>
           {canModify && (
             <button onClick={() => navigate(`/purchase-request/${prf.id}/edit`)} disabled={busy}
               className="flex items-center gap-2 px-3 py-2 bg-white border border-neutral-200 text-secondary text-xs font-bold rounded-lg hover:border-primary hover:text-primary disabled:opacity-50">

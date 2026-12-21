@@ -77,6 +77,9 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
     Route::get('/release-notes/{releaseNote}', [ReleaseNoteController::class, 'show']);
     Route::put('/release-notes/{releaseNote}', [ReleaseNoteController::class, 'update']);
     Route::post('/release-notes/{releaseNote}/action', [ReleaseNoteController::class, 'act']);
+    Route::post('/release-notes/{releaseNote}/batches', [ReleaseNoteController::class, 'addBatch']);
+    Route::post('/release-notes/{releaseNote}/batches/{batch}/action', [ReleaseNoteController::class, 'actOnBatch']);
+    Route::post('/release-notes/{releaseNote}/close', [ReleaseNoteController::class, 'closeVisit']);
     Route::delete('/release-notes/{releaseNote}', [ReleaseNoteController::class, 'destroy']);
 
     Route::get('/calendar/events', [CalendarEventController::class, 'index']);

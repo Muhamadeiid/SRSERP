@@ -104,7 +104,9 @@ export async function buildRotableReleaseNoteDocx(note, templateBytes) {
   setCellText(asset[1], text(note?.work_order), { bold: false, align: 'center' })
 
   // Items: the form prints nine rows; more items get more rows of the same shape
-  const items = Array.isArray(note?.items) ? note.items : []
+  const issuedBatchIds = new Set((note?.batches ?? []).filter(batch => batch.status === 'released').map(batch => batch.id))
+  const items = (Array.isArray(note?.items) ? note.items : [])
+    .filter(item => !item.release_note_batch_id || issuedBatchIds.has(item.release_note_batch_id))
   const proto = rows[R_FIRST_ITEM]
   for (let i = FORM_ITEM_ROWS; i < items.length; i++) {
     table.insertBefore(proto.cloneNode(true), rows[R_REQUESTER])
@@ -115,7 +117,7 @@ export async function buildRotableReleaseNoteDocx(note, templateBytes) {
     const item = items[index]
     if (!item) return
     const values = [
-      text(item.no ?? index + 1), text(item.code), text(item.item_name), text(item.unit),
+      text(index + 1), text(item.code), text(item.item_name), text(item.unit),
       text(item.qty_released), text(item.serial_no),
       twoNames(item.receiver_name ?? item.receiver?.name),
       text(item.receiver_title ?? item.receiver?.position),

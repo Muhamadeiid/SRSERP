@@ -60,6 +60,11 @@ class ReleaseNote extends Model
         return $this->hasMany(ReleaseNoteItem::class, 'release_note_id')->orderBy('no');
     }
 
+    public function batches()
+    {
+        return $this->hasMany(ReleaseNoteBatch::class, 'release_note_id')->orderBy('batch_no');
+    }
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');

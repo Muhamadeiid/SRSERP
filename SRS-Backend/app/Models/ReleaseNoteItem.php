@@ -10,6 +10,7 @@ class ReleaseNoteItem extends Model
 
     protected $fillable = [
         'release_note_id',
+        'release_note_batch_id',
         'no',
         'code',
         'item_name',

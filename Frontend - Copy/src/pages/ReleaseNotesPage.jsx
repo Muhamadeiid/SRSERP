@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import {
   Boxes, Check, CheckCircle2, CircleDot, Package, ChevronLeft, ChevronRight, CircleDashed, ClipboardCheck, Download, Settings2,
-  FileOutput, Inbox, Loader2, Plus, RotateCcw, Search, Send, Trash2, X, XCircle,
+  FileOutput, Inbox, Loader2, Plus, RotateCcw, Search, Send, Trash2, X, XCircle, Copy,
 } from 'lucide-react'
 import {
-  actOnReleaseNote, addReleaseNoteReceiver, createReleaseNote, deleteReleaseNote, deleteReleaseNoteReceiver, getInventorySpecialist,
+  actOnReleaseNote, actOnReleaseNoteBatch, addReleaseNoteBatch, closeReleaseNoteVisit, addReleaseNoteReceiver, createReleaseNote, deleteReleaseNote, deleteReleaseNoteReceiver, getInventorySpecialist,
   getReleaseNote, getReleaseNoteReceivers, getReleaseNotes, updateReleaseNote,
 } from '../services/releaseNoteService'
 import { searchEmployees } from '../services/employeeService'
@@ -67,6 +67,10 @@ function describeActivity(activity) {
     case 'rejected':      return `rejected the request${details.remark ? `: ${details.remark}` : ''}`
     case 'reopened':      return 'reopened the note'
     case 'closed':        return 'closed the note'
+    case 'batch_submitted': return `submitted addition ${details.batch_no} (${details.items} items)`
+    case 'batch_approved': return `approved addition ${details.batch_no}`
+    case 'batch_rejected': return `rejected addition ${details.batch_no}`
+    case 'batch_released': return `issued addition ${details.batch_no}`
     case 'item_added':    return `added item #${activity.item_no}`
     case 'item_removed':  return `removed item #${activity.item_no}`
     case 'edited': {
@@ -466,22 +470,27 @@ function ReceiverManager({ receivers, onChanged, onClose }) {
 }
 
 /** Stage 1 — the requesting engineer lists what they need. */
-function RequestModal({ note, kind: newKind = 'new', receivers, readOnly = false, onClose, onSaved }) {
-  const kind = note?.kind || newKind
+function RequestModal({ note, duplicateFrom, kind: newKind = 'new', receivers, readOnly = false, onClose, onSaved }) {
+  const kind = note?.kind || duplicateFrom?.kind || newKind
   const rotable = kind === 'rotable'
   const user = useSelector(state => state.auth.user)
   // Store staff open every request in read-only mode; the requester edits
   // their own note until it is approved.
   const locked = readOnly || (Boolean(note) && !requesterCanEdit(note))
-  const [job, setJob] = useState(() => jobDetailsOf(note))
+  const [job, setJob] = useState(() => jobDetailsOf(note || duplicateFrom))
   const setJobField = (key, value) => {
     if (key === 'type' && value !== job.type) {
       setItems(current => current.map(item => ({ ...item, receiver_employee_id: '', receiver_name: '', receiver_title: '' })))
     }
     setJob(current => ({ ...current, [key]: value }))
   }
-  const [items, setItems] = useState(() => (note?.items?.length
-    ? note.items.map(item => ({ ...emptyItem(), ...item, unit: item.unit || '' }))
+  const [items, setItems] = useState(() => ((note?.items || duplicateFrom?.items)?.length
+    ? (note?.items || duplicateFrom.items).filter(item => !note || !item.release_note_batch_id).map(item => ({
+        ...emptyItem(), item_name: item.item_name || '', inventory_item_id: '', code: item.code || '',
+        qty_requested: item.qty_requested ?? '', unit: item.unit || '', serial_no: item.serial_no || '',
+        receiver_employee_id: item.receiver_employee_id || '', receiver_name: item.receiver_name || '',
+        receiver_title: item.receiver_title || '',
+      }))
     : [emptyItem()]))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -506,6 +515,7 @@ function RequestModal({ note, kind: newKind = 'new', receivers, readOnly = false
       over_plan_reason: job.plan_status === 'over_plan' ? blank(job.over_plan_reason) : null,
       items: rows.map(item => ({
         item_name: item.item_name.trim(),
+        code: item.code || null,
         inventory_item_id: item.inventory_item_id || null,
         qty_requested: item.qty_requested === '' ? null : item.qty_requested,
         unit: item.unit || null,
@@ -529,7 +539,7 @@ function RequestModal({ note, kind: newKind = 'new', receivers, readOnly = false
     <form onSubmit={submit} className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-lg bg-white shadow-2xl">
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-neutral-200 bg-white px-5 py-4">
         <div>
-          <h2 className="text-lg font-bold text-secondary">{note ? `Edit request ${note.prn_number}` : KINDS[kind].title}</h2>
+          <h2 className="text-lg font-bold text-secondary">{note ? `Edit request ${note.prn_number}` : duplicateFrom ? `New request from ${duplicateFrom.prn_number}` : KINDS[kind].title}</h2>
           <p className="text-xs text-neutral-400">{rotable ? 'Rotatable Release Note' : 'Release Note'} · {KINDS[kind].form}</p>
         </div>
         <button type="button" onClick={onClose} className="rounded-md p-2 text-neutral-400 hover:bg-neutral-100" aria-label="Close"><X className="h-5 w-5" /></button>
@@ -649,7 +659,7 @@ function FulfilModal({ note, specialist, canFulfil, receivers, onClose, onSaved 
     inventory_specialist_date: String(note.inventory_specialist_date || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
     status: note.status,
     store_remark: note.store_remark || '',
-    items: (note.items || []).map(item => ({
+    items: (note.items || []).filter(item => !item.release_note_batch_id).map(item => ({
       ...emptyItem(), ...item,
       unit: item.unit || '',
       code: item.code || '',
@@ -697,7 +707,7 @@ function FulfilModal({ note, specialist, canFulfil, receivers, onClose, onSaved 
   }))
 
   // Store staff edit while the parts are not issued yet; approvers always.
-  const editable = canFulfil || ['pending', 'approved'].includes(note.status)
+  const editable = ['pending', 'approved'].includes(note.status)
 
   /** Saves the edits, then takes the step (approve, reject, release…) if one is given. */
   const save = async action => {
@@ -892,6 +902,87 @@ function FulfilModal({ note, specialist, canFulfil, receivers, onClose, onSaved 
   </div>
 }
 
+function BatchesModal({ initialNote, canFulfil, canPrepare, user, receivers, onClose, onChanged }) {
+  const [note, setNote] = useState(initialNote)
+  const [rows, setRows] = useState([emptyItem()])
+  const [quantities, setQuantities] = useState({})
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const mayAdd = (note.created_by === user?.id || canFulfil) && ['approved', 'released'].includes(note.status) && !!note.approved_at
+  const apply = async operation => {
+    setBusy(true); setError('')
+    try {
+      const updated = await operation()
+      setNote(updated)
+      onChanged()
+      return true
+    } catch (err) {
+      const errors = err.response?.data?.errors
+      setError(errors ? Object.values(errors).flat()[0] : (err.response?.data?.message || 'Could not update this release note.'))
+      return false
+    } finally { setBusy(false) }
+  }
+  const submit = async event => {
+    event.preventDefault()
+    const items = rows.filter(row => row.item_name.trim()).map(row => ({
+      item_name: row.item_name.trim(), inventory_item_id: row.inventory_item_id || null,
+      qty_requested: row.qty_requested === '' ? null : row.qty_requested,
+      unit: row.unit || null, serial_no: row.serial_no?.trim() || null,
+      receiver_employee_id: row.receiver_employee_id || null,
+      receiver_name: row.receiver_name || null, receiver_title: row.receiver_title || null,
+    }))
+    if (!items.length) { setError('Add at least one item.'); return }
+    if (await apply(() => addReleaseNoteBatch(note.id, items))) setRows([emptyItem()])
+  }
+  const decide = (batch, action) => {
+    const remark = action === 'reject' ? window.prompt('Reason for rejection') : null
+    if (action === 'reject' && !remark?.trim()) return
+    const items = action === 'release' ? batch.items.map(item => ({
+      id: item.id, qty_released: quantities[item.id] ?? item.qty_requested ?? 0,
+    })) : undefined
+    apply(() => actOnReleaseNoteBatch(note.id, batch.id, action, { remark, items }))
+  }
+  return <div className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-black/40 p-3" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <div className="my-4 w-full max-w-5xl rounded-lg bg-white shadow-2xl">
+      <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
+        <div><h2 className="text-lg font-bold text-secondary">{note.prn_number} · Visit items</h2><p className="text-xs text-neutral-500">{note.trainset_asset_name || 'No trainset'} · {statusLabel[note.status]}</p></div>
+        <button onClick={onClose} title="Close" className="rounded p-2 text-neutral-500 hover:bg-neutral-100"><X className="h-5 w-5" /></button>
+      </div>
+      <div className="space-y-5 p-5">
+        {error && <p className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        <section>
+          <h3 className="mb-2 text-sm font-bold text-secondary">Original request</h3>
+          <div className="space-y-1">{note.items?.filter(item => !item.release_note_batch_id).map(item => <div key={item.id} className="flex justify-between border-b border-neutral-100 py-1 text-sm"><span>{item.item_name}</span><span>{item.qty_requested} {item.unit}</span></div>)}</div>
+        </section>
+        {(note.batches || []).map(batch => <section key={batch.id} className="border-t border-neutral-200 pt-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div><h3 className="text-sm font-bold text-secondary">Addition {batch.batch_no} <span className={`ml-2 rounded border px-2 py-0.5 text-xs ${statusStyle[batch.status]}`}>{statusLabel[batch.status] || batch.status}</span></h3><p className="text-xs text-neutral-500">Submitted {stamp(batch.created_at)}{batch.approved_at ? ` · Approved by ${batch.approver?.name || 'Material Controller'} ${stamp(batch.approved_at)}` : ''}{batch.released_at ? ` · Issued ${stamp(batch.released_at)}` : ''}</p></div>
+            <div className="flex gap-2">
+              {batch.status === 'pending' && canFulfil && <><button disabled={busy} onClick={() => decide(batch, 'approve')} className="rounded bg-green-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Approve</button><button disabled={busy} onClick={() => decide(batch, 'reject')} className="rounded border border-red-200 px-3 py-1.5 text-xs font-bold text-red-700 disabled:opacity-50">Reject</button></>}
+              {batch.status === 'approved' && canPrepare && <button disabled={busy} onClick={() => decide(batch, 'release')} className="rounded bg-primary px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Issue items</button>}
+            </div>
+          </div>
+          {batch.remark && <p className="mb-2 text-xs text-red-700">{batch.remark}</p>}
+          <div className="overflow-x-auto"><table className="w-full min-w-[580px] text-sm"><thead><tr className="bg-neutral-50 text-left text-xs text-neutral-500"><th className="p-2">Item</th><th className="p-2">Requested</th><th className="p-2">Issued</th><th className="p-2">Receiver</th></tr></thead><tbody>{batch.items?.map(item => <tr key={item.id} className="border-t border-neutral-100"><td className="p-2">{item.item_name}</td><td className="p-2">{item.qty_requested} {item.unit}</td><td className="p-2">{batch.status === 'approved' && canPrepare ? <input type="number" min="0" step="any" aria-label={`Issued quantity for ${item.item_name}`} className="w-24 rounded border border-neutral-200 px-2 py-1" value={quantities[item.id] ?? item.qty_requested ?? 0} onChange={e => setQuantities(current => ({ ...current, [item.id]: e.target.value }))} /> : item.qty_released ?? '—'}</td><td className="p-2">{item.receiver_name || '—'}</td></tr>)}</tbody></table></div>
+        </section>)}
+        {mayAdd && <form onSubmit={submit} className="border-t border-neutral-200 pt-4">
+          <h3 className="mb-2 text-sm font-bold text-secondary">New addition</h3>
+          <div className="space-y-2">{rows.map((row, index) => <div key={index} className={`grid gap-2 ${note.kind === 'rotable' ? 'sm:grid-cols-[2fr_90px_100px_120px_1.5fr_32px]' : 'sm:grid-cols-[2fr_90px_100px_1.5fr_32px]'}`}>
+            <ItemNamePicker className={inputClass} value={row.item_name} onType={item_name => setRows(current => current.map((item, i) => i === index ? { ...item, item_name, inventory_item_id: '', code: '' } : item))} onPick={picked => setRows(current => current.map((item, i) => i === index ? { ...item, item_name: picked.description, inventory_item_id: picked.id || '', code: picked.item_code || '', unit: picked.unit || item.unit } : item))} />
+            <input type="number" min="0" step="any" placeholder="Qty" aria-label="Quantity" className={inputClass} value={row.qty_requested} onChange={e => setRows(current => current.map((item, i) => i === index ? { ...item, qty_requested: e.target.value } : item))} />
+            <select className={inputClass} value={row.unit} onChange={e => setRows(current => current.map((item, i) => i === index ? { ...item, unit: e.target.value } : item))}><option value="">Unit</option>{unitOptions(row.unit).map(unit => <option key={unit}>{unit}</option>)}</select>
+            {note.kind === 'rotable' && <input className={inputClass} placeholder="Serial no." aria-label="Serial number" value={row.serial_no} onChange={e => setRows(current => current.map((item, i) => i === index ? { ...item, serial_no: e.target.value } : item))} />}
+            <ReceiverSelect department={note.type} item={row} receivers={receivers} onPick={picked => setRows(current => current.map((item, i) => i === index ? { ...item, ...picked } : item))} />
+            <button type="button" title="Remove row" onClick={() => setRows(current => current.length > 1 ? current.filter((_, i) => i !== index) : [emptyItem()])} className="text-red-600"><Trash2 className="h-4 w-4" /></button>
+          </div>)}</div>
+          <div className="mt-3 flex gap-2"><button type="button" onClick={() => setRows(current => [...current, emptyItem()])} className="rounded border border-neutral-200 px-3 py-2 text-xs font-semibold">Add row</button><button disabled={busy} className="rounded bg-primary px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Submit addition</button></div>
+        </form>}
+        {note.status === 'released' && (note.batches || []).every(batch => ['released', 'rejected'].includes(batch.status)) && (note.created_by === user?.id || canFulfil) && <div className="border-t border-neutral-200 pt-4"><button disabled={busy} onClick={() => window.confirm('Close this visit? No further additions can be made.') && apply(() => closeReleaseNoteVisit(note.id))} className="rounded border border-neutral-300 px-4 py-2 text-sm font-bold text-secondary disabled:opacity-50">Close visit</button></div>}
+      </div>
+    </div>
+  </div>
+}
+
 const PAGE_SIZE = 20
 
 /** Status cards across the top of the list — each one is also a filter. */
@@ -900,6 +991,7 @@ const STATUS_CARDS = [
   { key: 'pending', label: 'Waiting approval', Icon: CircleDashed, tone: 'text-amber-700 bg-amber-50' },
   { key: 'approved', label: 'Approved · to issue', Icon: ClipboardCheck, tone: 'text-indigo-700 bg-indigo-50' },
   { key: 'released', label: 'Released', Icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50' },
+  { key: 'closed', label: 'Closed visits', Icon: Package, tone: 'text-neutral-700 bg-neutral-100' },
   { key: 'rejected', label: 'Rejected', Icon: XCircle, tone: 'text-red-700 bg-red-50' },
 ]
 const statusDot = {
@@ -935,11 +1027,13 @@ export default function ReleaseNotesPage() {
   const [type, setType] = useState('')
   const [page, setPage] = useState(1)
   const [requesting, setRequesting] = useState(undefined)
+  const [duplicating, setDuplicating] = useState(null)
   const [choosing, setChoosing] = useState(false)
   const [newKind, setNewKind] = useState('new')
   const [kindFilter, setKindFilter] = useState('')
   const [scope, setScope] = useState('all')
   const [fulfilling, setFulfilling] = useState(null)
+  const [batchNote, setBatchNote] = useState(null)
   const [specialist, setSpecialist] = useState(null)
   const [receivers, setReceivers] = useState([])
   const [managingReceivers, setManagingReceivers] = useState(false)
@@ -981,13 +1075,14 @@ export default function ReleaseNotesPage() {
 
   const counts = useMemo(() => notes.reduce((acc, note) => {
     acc[note.status] = (acc[note.status] || 0) + 1
+    if (note.status !== 'pending' && (note.batches || []).some(batch => batch.status === 'pending')) acc.pending = (acc.pending || 0) + 1
     return acc
   }, { all: notes.length }), [notes])
 
   const shown = useMemo(() => {
     const term = search.trim().toLowerCase()
     return notes.filter(note =>
-      (status === 'all' || note.status === status)
+      (status === 'all' || note.status === status || (status === 'pending' && (note.batches || []).some(batch => batch.status === 'pending')))
       && (!type || note.type === type)
       && (!kindFilter || (note.kind || 'new') === kindFilter)
       && (!term || [note.prn_number, note.trainset_asset_name, note.work_order, note.requested_by_name,
@@ -1008,6 +1103,15 @@ export default function ReleaseNotesPage() {
     else setRequesting(full)
   }
   const download = async note => generateReleaseNote((await getReleaseNote(note.id)).note)
+  const duplicate = async note => {
+    const { note: full } = await getReleaseNote(note.id)
+    const issuedBatchIds = new Set((full.batches || []).filter(batch => batch.status === 'released').map(batch => batch.id))
+    setDuplicating({
+      ...full,
+      items: (full.items || []).filter(item => !item.release_note_batch_id || issuedBatchIds.has(item.release_note_batch_id)),
+    })
+  }
+  const openBatches = async note => setBatchNote((await getReleaseNote(note.id)).note)
   const remove = async note => {
     if (!window.confirm(`Delete release note ${note.prn_number}? This cannot be undone.`)) return
     await deleteReleaseNote(note.id)
@@ -1053,7 +1157,7 @@ export default function ReleaseNotesPage() {
       {(canView || canViewTeam) && <div className="mb-4 inline-flex rounded-md border border-neutral-200 bg-white p-0.5 text-sm font-semibold">
         {[['all', canViewTeam ? 'HM requests' : 'All requests'], ['mine', 'My requests']].map(([key, label]) => <button key={key} onClick={() => { setScope(key); setStatus('all'); setPage(1) }} className={`rounded px-4 py-2 ${scope === key ? 'bg-secondary text-white' : 'text-neutral-600 hover:bg-neutral-50'}`}>{label}</button>)}
       </div>}
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {STATUS_CARDS.map(({ key, label, Icon, tone }) => <button
           key={key}
           onClick={() => setStatus(key)}
@@ -1129,6 +1233,7 @@ export default function ReleaseNotesPage() {
                     </td>
                     <td className="max-w-[260px] px-4 py-3">
                       <span className="font-semibold text-secondary">{items.length} item{items.length === 1 ? '' : 's'}</span>
+                      {(note.batches || []).some(batch => batch.status === 'pending') && <span className="ml-2 font-bold text-amber-700">New items pending</span>}
                       <span className="block truncate text-xs text-neutral-500" title={items.map(item => item.item_name).join(', ')}>
                         {items.slice(0, 2).map(item => item.item_name).join(', ')}{items.length > 2 ? ` +${items.length - 2}` : ''}
                       </span>
@@ -1144,7 +1249,9 @@ export default function ReleaseNotesPage() {
                       <button onClick={() => open(note)} className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">
                         {scope === 'mine' || !canPrepare ? 'Track' : canFulfil ? 'Review' : 'Issue'}
                       </button>
+                      {['approved', 'released', 'closed'].includes(note.status) && <button onClick={() => openBatches(note)} className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">Visit items</button>}
                       <button onClick={() => download(note)} title="Download Word" className="rounded-md border border-neutral-200 p-1.5 text-blue-700 hover:bg-blue-50"><Download className="h-4 w-4" /></button>
+                      {note.created_by === user?.id && <button onClick={() => duplicate(note)} title="Duplicate as a new request" aria-label={`Duplicate ${note.prn_number}`} className="rounded-md border border-neutral-200 p-1.5 text-primary hover:bg-blue-50"><Copy className="h-4 w-4" /></button>}
                       {(canFulfil || note.created_by === user?.id) && <button onClick={() => remove(note)} title="Delete" className="rounded-md border border-neutral-200 p-1.5 text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>}
                     </div></td>
                   </tr>
@@ -1175,6 +1282,13 @@ export default function ReleaseNotesPage() {
       onClose={() => setRequesting(undefined)}
       onSaved={() => { setRequesting(undefined); load() }}
     />}
+    {duplicating && <RequestModal
+      duplicateFrom={duplicating}
+      receivers={receivers}
+      onClose={() => setDuplicating(null)}
+      onSaved={() => { setDuplicating(null); load() }}
+    />}
+    {batchNote && <BatchesModal initialNote={batchNote} canFulfil={canFulfil} canPrepare={canPrepare} user={user} receivers={receivers} onClose={() => setBatchNote(null)} onChanged={load} />}
     {fulfilling && <FulfilModal
       note={fulfilling}
       specialist={specialist}

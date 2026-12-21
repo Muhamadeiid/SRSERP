@@ -31,6 +31,15 @@ export const createReleaseNote = payload =>
 export const updateReleaseNote = (id, payload) =>
   api.put(`/release-notes/${id}`, payload).then(r => r.data?.data)
 
+export const addReleaseNoteBatch = (id, items) =>
+  api.post(`/release-notes/${id}/batches`, { items }).then(r => r.data?.data)
+
+export const actOnReleaseNoteBatch = (id, batchId, action, payload = {}) =>
+  api.post(`/release-notes/${id}/batches/${batchId}/action`, { action, ...payload }).then(r => r.data?.data)
+
+export const closeReleaseNoteVisit = id =>
+  api.post(`/release-notes/${id}/close`).then(r => r.data?.data)
+
 /** One step of the cycle: approve | reject | release | close | reopen. */
 export const actOnReleaseNote = (id, action, remark = null) =>
   api.post(`/release-notes/${id}/action`, { action, remark }).then(r => r.data?.data)

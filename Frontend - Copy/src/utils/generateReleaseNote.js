@@ -164,7 +164,9 @@ function signatureCell(signature, width) {
 
 export async function generateReleaseNote(note) {
   if (note?.kind === 'rotable') return generateRotableReleaseNote(note)
-  const items = Array.isArray(note?.items) ? note.items : []
+  const issuedBatchIds = new Set((note?.batches ?? []).filter(batch => batch.status === 'released').map(batch => batch.id))
+  const items = (Array.isArray(note?.items) ? note.items : [])
+    .filter(item => !item.release_note_batch_id || issuedBatchIds.has(item.release_note_batch_id))
   const requester = note?.requested_by ?? note?.requestedBy ?? null
   const specialist = note?.inventory_specialist ?? note?.inventorySpecialist ?? null
 
@@ -247,7 +249,7 @@ export async function generateReleaseNote(note) {
   const itemRows = Array.from({ length: printedRows }, (_, index) => {
     const item = items[index]
     const values = item ? [
-      String(item.no ?? index + 1), item.code ?? '', item.item_name ?? '', item.unit ?? '',
+      String(index + 1), item.code ?? '', item.item_name ?? '', item.unit ?? '',
       num(item.qty_released), num(item.qty_returned), num(item.actual_qty),
       item.check_type ?? '',
       twoNames(item.receiver_name ?? item.receiver?.name),

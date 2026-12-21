@@ -262,6 +262,51 @@ class ReleaseNoteRequesterTest extends TestCase
         $this->deleteJson("/api/release-note-receivers/{$id}")->assertOk();
     }
 
+    public function test_additions_have_separate_approval_issue_and_visit_close(): void
+    {
+        $requester = $this->user('staff');
+        $approver = $this->user('material_controller');
+        $store = $this->user('store_staff');
+
+        Sanctum::actingAs($requester);
+        $id = $this->postJson('/api/release-notes', [
+            'trainset_asset_name' => 'TS 12',
+            'items' => [['item_name' => 'First item', 'qty_requested' => 4]],
+        ])->assertCreated()->json('data.id');
+
+        Sanctum::actingAs($approver);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'approve'])->assertOk();
+        Sanctum::actingAs($store);
+        $this->postJson("/api/release-notes/{$id}/action", ['action' => 'release'])->assertOk();
+
+        Sanctum::actingAs($requester);
+        $batch = $this->postJson("/api/release-notes/{$id}/batches", [
+            'items' => [['item_name' => 'Later item', 'qty_requested' => 2]],
+        ])->assertCreated()->json('data.batches.0');
+        $this->assertSame('pending', $batch['status']);
+        $this->assertSame('released', ReleaseNote::find($id)->status);
+        $this->postJson("/api/release-notes/{$id}/close")->assertUnprocessable();
+
+        Sanctum::actingAs($store);
+        $this->postJson("/api/release-notes/{$id}/batches/{$batch['id']}/action", [
+            'action' => 'release', 'items' => [['id' => $batch['items'][0]['id'], 'qty_released' => 2]],
+        ])->assertForbidden();
+
+        Sanctum::actingAs($approver);
+        $this->postJson("/api/release-notes/{$id}/batches/{$batch['id']}/action", ['action' => 'approve'])
+            ->assertOk()->assertJsonPath('data.batches.0.status', 'approved');
+        Sanctum::actingAs($store);
+        $this->postJson("/api/release-notes/{$id}/batches/{$batch['id']}/action", [
+            'action' => 'release', 'items' => [['id' => $batch['items'][0]['id'], 'qty_released' => 2]],
+        ])->assertOk()->assertJsonPath('data.batches.0.status', 'released');
+
+        Sanctum::actingAs($requester);
+        $this->postJson("/api/release-notes/{$id}/close")->assertOk()->assertJsonPath('data.status', 'closed');
+        $this->postJson("/api/release-notes/{$id}/batches", [
+            'items' => [['item_name' => 'Too late', 'qty_requested' => 1]],
+        ])->assertUnprocessable();
+    }
+
     private function user(string $role): User
     {
         $suffix = Str::lower(Str::random(10));
