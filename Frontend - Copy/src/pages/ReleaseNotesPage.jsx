@@ -1403,7 +1403,7 @@ export default function ReleaseNotesPage() {
                         </span>}
                       </span>
                     </td>
-                    <td className="max-w-[230px] px-3 py-3">
+                    <td className="max-w-[190px] px-3 py-3">
                       <span className="font-semibold text-secondary">{items.length} item{items.length === 1 ? '' : 's'}</span>
                       <span className="block truncate text-xs text-neutral-500" title={items.map(item => item.item_name).join(', ')}>
                         {items.slice(0, 2).map(item => item.item_name).join(', ')}{items.length > 2 ? ` +${items.length - 2}` : ''}
@@ -1419,12 +1419,12 @@ export default function ReleaseNotesPage() {
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 text-xs text-neutral-500" title={stamp(note.updated_at) || ''}>{ago(note.updated_at)}</td>
                     <td className="px-3 py-3" onClick={event => event.stopPropagation()}><div className="flex justify-end gap-1">
-                      <button onClick={() => open(note)} className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">
+                      <button onClick={() => open(note)} className="rounded-md border border-neutral-200 px-2 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">
                         {scope === 'mine' || !canPrepare ? 'Track' : canFulfil ? 'Review' : 'Issue'}
                       </button>
-                      {['approved', 'released', 'closed'].includes(note.status) && <button onClick={() => openBatches(note)} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-neutral-200 px-2.5 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">{acting === `batches-${note.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Layers className="h-3.5 w-3.5" />}Visit items</button>}
+                      {['approved', 'released', 'closed'].includes(note.status) && <button onClick={() => openBatches(note)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-neutral-200 px-2 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">{acting === `batches-${note.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Layers className="h-3.5 w-3.5" />}Visit items</button>}
                       <button onClick={() => download(note)} title="Download Word" className="rounded-md border border-neutral-200 p-1.5 text-blue-700 hover:bg-blue-50">{rowIcon(`download-${note.id}`, Download)}</button>
-                      {note.created_by === user?.id && <button onClick={() => duplicate(note)} title="Duplicate as a new request" aria-label={`Duplicate ${note.prn_number}`} className="rounded-md border border-neutral-200 p-1.5 text-primary hover:bg-blue-50">{rowIcon(`duplicate-${note.id}`, Copy)}</button>}
+                      <button onClick={() => duplicate(note)} title="Duplicate as a new request" aria-label={`Duplicate ${note.prn_number}`} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-neutral-200 px-2 py-1.5 text-xs font-semibold text-primary hover:bg-blue-50">{acting === `duplicate-${note.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Copy className="h-3.5 w-3.5" />}Duplicate</button>
                       {note.status !== 'closed' && (canFulfil || note.created_by === user?.id) && <button onClick={() => remove(note)} title="Delete" className="rounded-md border border-neutral-200 p-1.5 text-red-600 hover:bg-red-50">{rowIcon(`delete-${note.id}`, Trash2)}</button>}
                     </div></td>
                   </tr>
