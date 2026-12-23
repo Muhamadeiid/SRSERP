@@ -9,7 +9,8 @@ $php = Join-Path $stack 'php\php.exe'
 $sslConf = Join-Path (Split-Path $php) 'extras\ssl\openssl.cnf'
 if (Test-Path $sslConf) { $env:OPENSSL_CONF = $sslConf }
 $bd = Join-Path $stack 'srserp\SRS-Backend'
-$logDir = 'C:\Users\RotemSRS_ERP\Desktop'
+$logDir = 'C:\Users\RotemSRS_ERP\srs_stack\logs'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $launcherLog = Join-Path $logDir 'srs-launcher.log'
 
 function Log($m) {

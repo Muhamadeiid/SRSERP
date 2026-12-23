@@ -7,7 +7,9 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$log = "$env:USERPROFILE\Desktop\srs-update.log"
+$logDir = 'C:\Users\RotemSRS_ERP\srs_stack\logs'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$log = Join-Path $logDir 'srs-update.log'
 
 function Log($m) {
     $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"
@@ -229,14 +231,14 @@ Stop-SrsWeb $php
 # Also stops the scheduler, restarted below.
 Get-Process php -EA SilentlyContinue | Where-Object { $_.Path -eq $php } | Stop-Process -Force -EA SilentlyContinue
 Start-Sleep 2
-Start-SrsWeb -Php $php -Backend $backend -LogDir "$env:USERPROFILE\Desktop" -Logger ${function:Log}
+Start-SrsWeb -Php $php -Backend $backend -LogDir $logDir -Logger ${function:Log}
 
 Log "Starting Laravel scheduler..."
 Start-Process -FilePath $php `
     -ArgumentList "artisan","schedule:work" `
     -WorkingDirectory $backend `
-    -RedirectStandardOutput "$env:USERPROFILE\Desktop\laravel-scheduler-out.log" `
-    -RedirectStandardError "$env:USERPROFILE\Desktop\laravel-scheduler-err.log" `
+    -RedirectStandardOutput (Join-Path $logDir 'laravel-scheduler-out.log') `
+    -RedirectStandardError (Join-Path $logDir 'laravel-scheduler-err.log') `
     -WindowStyle Hidden
 
 # Sanity check
@@ -245,6 +247,12 @@ try {
     Log "Site responded HTTP $($r.StatusCode) - update complete."
 } catch {
     Log "WARNING: site did not respond after restart: $($_.Exception.Message)"
+}
+
+# One-time Desktop clean-up: logs to srs_stack\logs, leftovers archived, shortcuts.
+if (-not (Test-Path (Join-Path $logDir '.desktop-tidied'))) {
+    Log "Tidying the Desktop (nothing is deleted)..."
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bd 'scripts\srs-tidy-desktop.ps1') 2>&1 | ForEach-Object { Log "  $_" }
 }
 
 Log "=== UPDATE DONE ==="
