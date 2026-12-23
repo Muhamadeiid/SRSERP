@@ -36,12 +36,17 @@ class PurchaseOrderController extends Controller
     // ─────────────────────────────────────────────────────────────
     public function index(Request $request): JsonResponse
     {
-        if (! $this->canManage()) {
+        // The Depot Manager reads the PO Master List too; changes stay with canManage().
+        if (! $this->canAccess()) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $query = PurchaseOrder::with(['prf:id,prf_number', 'creator:id,name', 'items', 'igi:id,igi_number,status,po_id', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier'])
-            ->orderByDesc('created_at');
+        // ?list=1 (master list): what a table row needs, no signatures.
+        $relations = $request->boolean('list')
+            ? ['prf:id,prf_number,requested_by', 'prf.requester:id,name', 'creator:id,name', 'items:id,po_id,total',
+               'igi:id,igi_number,status,approval_status,po_id,date', 'selectedQuotation:id,supplier_id', 'selectedQuotation.supplier:id,company_name']
+            : ['prf:id,prf_number', 'creator:id,name', 'items', 'igi:id,igi_number,status,po_id', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier'];
+        $query = PurchaseOrder::with($relations)->orderByDesc('created_at');
 
         if ($request->filled('prf_id')) {
             $query->where('prf_id', $request->prf_id);

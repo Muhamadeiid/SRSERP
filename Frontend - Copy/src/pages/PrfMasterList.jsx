@@ -8,6 +8,7 @@ import {
 import { saveAs } from 'file-saver'
 import { getPrfs, setPrfIgiConfirmation, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
 import { ageLabel, initials, STATUS_DOT, isPending } from '../components/procurement/prfListUi'
+import MasterListTabs from '../components/procurement/MasterListTabs'
 
 const fmtShort = (d) =>
   d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
@@ -222,7 +223,8 @@ export default function PrfMasterList() {
           </h1>
           <p className="mt-1.5 text-sm text-neutral-400">Every purchase request in one place, sorted by number.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <MasterListTabs />
           <button onClick={fetchAll} disabled={loading} title="Refresh"
             className="flex h-9 items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-bold text-neutral-600 shadow-sm transition hover:border-neutral-300 hover:bg-neutral-50 disabled:opacity-50">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />

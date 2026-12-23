@@ -36,6 +36,8 @@ const PAGES = [
   { label: 'Procurement Dashboard', group: 'Procurement', path: '/procurement', keywords: 'procurement purchasing مشتريات', roles: PROC_FULL },
   { label: 'Procurement Management', group: 'Procurement', path: '/procurement/records', keywords: 'supplier vendor budget rejected goods quotation records مورد مشتريات', roles: PROC_FULL },
   { label: 'PRF Master List', group: 'Procurement', path: '/procurement/master', keywords: 'prf purchase master requests', roles: PROC_FULL },
+  { label: 'PO Master List', group: 'Procurement', path: '/procurement/master/po', keywords: 'po purchase orders master list excel', roles: PROC_FULL },
+  { label: 'IGI Master List', group: 'Procurement', path: '/procurement/master/igi', keywords: 'igi incoming goods inspection master list', roles: PROC_FULL },
 
   { label: 'Maintenance', group: 'Maintenance', path: '/maintenance', keywords: 'maintenance jobs صيانة', maintenance: true },
   { label: 'Corrective Maintenance', group: 'Maintenance', path: '/maintenance/cm', keywords: 'cm corrective intervention صيانة تصحيحية', maintenance: true },

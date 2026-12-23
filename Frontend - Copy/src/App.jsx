@@ -57,6 +57,8 @@ const PrfNewPage        = lazyWithRetry(() => import('./pages/PrfNewPage'))
 const PrfDetail         = lazyWithRetry(() => import('./pages/PrfDetail'))
 const MyPrfRequestsPage = lazyWithRetry(() => import('./pages/MyPrfRequestsPage'))
 const PrfMasterList     = lazyWithRetry(() => import('./pages/PrfMasterList'))
+const PoMasterList      = lazyWithRetry(() => import('./pages/PoMasterList'))
+const IgiMasterList     = lazyWithRetry(() => import('./pages/IgiMasterList'))
 const PoNewPage         = lazyWithRetry(() => import('./pages/PoNewPage'))
 const PoDetail          = lazyWithRetry(() => import('./pages/PoDetail'))
 const IgiNewPage        = lazyWithRetry(() => import('./pages/IgiNewPage'))
@@ -411,6 +413,16 @@ export default function App() {
           <Route path="master" element={
             <ProtectedRoute roles={PROC_FULL_ROLES} redirect="/procurement">
               <PrfMasterList />
+            </ProtectedRoute>
+          } />
+          <Route path="master/po" element={
+            <ProtectedRoute roles={PROC_FULL_ROLES} redirect="/procurement">
+              <PoMasterList />
+            </ProtectedRoute>
+          } />
+          <Route path="master/igi" element={
+            <ProtectedRoute roles={PROC_FULL_ROLES} redirect="/procurement">
+              <IgiMasterList />
             </ProtectedRoute>
           } />
           <Route path="po/new/:prfId" element={

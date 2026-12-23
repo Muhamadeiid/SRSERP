@@ -146,6 +146,30 @@ class PrfItemQuotationTest extends TestCase
         ])->assertCreated();
     }
 
+    public function test_po_and_igi_master_lists_load_without_signatures(): void
+    {
+        [$prf, $items] = $this->prfWithItems(1);
+        $supplier = $this->supplier();
+        Sanctum::actingAs($this->user('admin'));
+        $q = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $supplier->id,
+            'received_date' => now()->toDateString(),
+            'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 10]],
+        ])->assertCreated()->json('data');
+        $po = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q))->assertCreated()->json('data');
+
+        // The Depot Manager can read the PO Master List.
+        Sanctum::actingAs($this->user('depot_manager'));
+        $row = $this->getJson('/api/procurement/pos?list=1')->assertOk()->json('data.0');
+        $this->assertSame($po['po_number'], $row['po_number']);
+        $this->assertSame($supplier->company_name, $row['selected_quotation']['supplier']['company_name']);
+        $this->assertArrayNotHasKey('approvals', $row);
+        $this->assertNotEmpty($row['items']);
+
+        $this->getJson('/api/procurement/igis?list=1')->assertOk()->assertJsonPath('data', []);
+        $this->putJson("/api/procurement/pos/{$po['id']}", ['status' => 'cancelled'])->assertForbidden();
+    }
+
     public function test_cancelling_a_po_keeps_the_prf_and_gives_its_number_to_the_next_po(): void
     {
         [$prf, $items] = $this->prfWithItems(2);

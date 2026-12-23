@@ -32,14 +32,17 @@ class IgiController extends Controller
             return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
         }
 
-        $query = IncomingGoodsInspection::with([
+        $relations = [
             'creator:id,name,role',
             'po:id,po_number,prf_id,vendor,date',
             'po.prf:id,prf_number,requested_by',
             'po.prf.requester:id,name',
-            'items',
-            'approvals.approver:id,name,role,department,e_signature',
-        ])->orderByDesc('created_at');
+        ];
+        // ?list=1 (master list): item counts instead of items, no signatures.
+        $query = $request->boolean('list')
+            ? IncomingGoodsInspection::with($relations)->withCount('items')
+            : IncomingGoodsInspection::with(array_merge($relations, ['items', 'approvals.approver:id,name,role,department,e_signature']));
+        $query->orderByDesc('created_at');
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
