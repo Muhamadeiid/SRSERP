@@ -252,7 +252,7 @@ export async function generateReleaseNote(note) {
     const values = item ? [
       String(index + 1), item.code ?? '', item.item_name ?? '', item.unit ?? '',
       num(item.qty_released), num(item.qty_returned), num(item.actual_qty),
-      item.check_type ?? '',
+      note?.check_type || item.check_type || '',
       twoNames(item.receiver_name ?? item.receiver?.name),
       item.receiver_title ?? item.receiver?.position ?? '',
     ] : ['', '', '', '', '', '', '', '', '', '']

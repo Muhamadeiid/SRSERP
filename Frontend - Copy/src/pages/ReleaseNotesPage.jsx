@@ -15,6 +15,7 @@ import ItemNamePicker from '../components/releaseNotes/ItemNamePicker'
 import ItemsCatalog from '../components/releaseNotes/ItemsCatalog'
 
 const UNITS = ['PCS', 'EA', 'Set', 'Meter', 'Liter', 'KG', 'Box', 'Roll', 'Pair', 'Drum']
+const CHECK_TYPES = ['A', 'B', 'G']
 const TRAINSETS = Array.from({ length: 20 }, (_, index) => `TS ${String(index + 1).padStart(2, '0')}`)
 /** The unit list plus whatever unit the items list gave this row (e.g. Ltr). */
 const unitOptions = unit => (unit && !UNITS.includes(unit) ? [...UNITS, unit] : UNITS)
@@ -273,6 +274,12 @@ function JobDetails({ form, set, disabled = false, lead = null, trail = null, ro
           {TRAINSETS.map(trainset => <option key={trainset} value={trainset}>{trainset}</option>)}
         </select>}
     </label>
+    <label><span className={labelClass}>Check type</span>
+      <select disabled={disabled} className={inputClass} value={form.check_type || ''} onChange={e => set('check_type', e.target.value)}>
+        <option value="">Select check type</option>
+        {CHECK_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+      </select>
+    </label>
     <label><span className={labelClass}>Work order</span><input disabled={disabled} className={inputClass} maxLength={255} value={form.work_order} onChange={e => set('work_order', e.target.value)} /></label>
     {trail}
     <div><span className={labelClass}>Department</span><div className="flex gap-4 pt-1">{tick('type', 'pm', 'PM')}{tick('type', 'cm', 'CM')}{tick('type', 'hm', 'HM')}</div></div>
@@ -291,6 +298,7 @@ function JobDetails({ form, set, disabled = false, lead = null, trail = null, ro
 
 const jobDetailsOf = note => ({
   trainset_asset_name: note?.trainset_asset_name || '',
+  check_type: note?.check_type || '',
   work_order: note?.work_order || '',
   type: note?.type || '',
   plan_status: note?.plan_status || '',
@@ -528,6 +536,7 @@ function RequestModal({ note, duplicateFrom, kind: newKind = 'new', receivers, r
       kind,
       rotable_release: rotable ? (job.rotable_release || null) : null,
       trainset_asset_name: blank(job.trainset_asset_name),
+      check_type: job.check_type || null,
       work_order: blank(job.work_order),
       type: job.type || null,
       plan_status: job.plan_status || null,
@@ -750,14 +759,14 @@ function FulfilModal({ note, specialist, canFulfil, receivers, onClose, onSaved 
       date: blank(form.date), type: blank(form.type), plan_status: blank(form.plan_status),
       over_plan_reason: blank(form.over_plan_reason),
       rotable_release: rotable ? blank(form.rotable_release) : null,
-      trainset_asset_name: blank(form.trainset_asset_name), work_order: blank(form.work_order),
+      trainset_asset_name: blank(form.trainset_asset_name), check_type: blank(form.check_type), work_order: blank(form.work_order),
       inventory_specialist_date: blank(form.inventory_specialist_date),
       store_remark: blank(form.store_remark),
       items: form.items.filter(item => item.item_name.trim()).map(item => ({
         item_name: item.item_name, unit: blank(item.unit),
         qty_requested: blank(item.qty_requested), code: blank(item.code),
         qty_released: blank(item.qty_released), serial_no: blank(item.serial_no), qty_returned: blank(item.qty_returned),
-        actual_qty: blank(item.actual_qty), check_type: blank(item.check_type),
+        actual_qty: blank(item.actual_qty),
         receiver_employee_id: blank(item.receiver_employee_id),
         receiver_name: blank(item.receiver_name), receiver_title: blank(item.receiver_title),
       })),
@@ -866,7 +875,7 @@ function FulfilModal({ note, specialist, canFulfil, receivers, onClose, onSaved 
                   : <>
                     <td className="px-1 py-1"><input type="number" min="0" step="any" disabled={!editable} className={gridInput} value={item.qty_returned} onChange={e => setItem(index, { qty_returned: e.target.value })} /></td>
                     <td className="px-1 py-1"><input type="number" min="0" step="any" disabled={!editable} className={gridInput} value={item.actual_qty} onChange={e => setItem(index, { actual_qty: e.target.value, actual_touched: true })} /></td>
-                    <td className="px-1 py-1"><input disabled={!editable} className={gridInput} maxLength={100} value={item.check_type} onChange={e => setItem(index, { check_type: e.target.value })} /></td>
+                    <td className="px-1 py-1 text-center">{form.check_type || item.check_type || '—'}</td>
                   </>}
                 <td className="px-1 py-1">
                   <ReceiverSelect disabled={!editable} department={form.type} item={item} receivers={receivers} onPick={picked => setItem(index, picked)} />
@@ -1051,7 +1060,7 @@ function BatchesModal({ initialNote, canFulfil, canPrepare, user, receivers, onC
       <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
         <div>
           <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold text-secondary">{note.prn_number} {pill(note.status)}</h2>
-          <p className="text-xs text-neutral-400">Visit items · {note.trainset_asset_name || 'No trainset'}{note.work_order ? ` · ${note.work_order}` : ''}</p>
+          <p className="text-xs text-neutral-400">Visit items · {note.trainset_asset_name || 'No trainset'}{note.check_type ? ` · ${note.check_type}` : ''}{note.work_order ? ` · ${note.work_order}` : ''}</p>
         </div>
         <button type="button" onClick={close} className="rounded-md p-2 text-neutral-400 hover:bg-neutral-100" aria-label="Close"><X className="h-5 w-5" /></button>
       </div>

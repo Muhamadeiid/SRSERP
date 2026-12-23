@@ -17,6 +17,7 @@ class ReleaseNote extends Model
         'plan_status',
         'over_plan_reason',
         'trainset_asset_name',
+        'check_type',
         'work_order',
         'requested_by_employee_id',
         'requested_by_name',

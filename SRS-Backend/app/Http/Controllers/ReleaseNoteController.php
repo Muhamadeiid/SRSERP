@@ -253,6 +253,10 @@ class ReleaseNoteController extends Controller
         }
 
         $data = $v->validated();
+        if ($releaseNote->approved_at && array_key_exists('check_type', $data)
+            && $data['check_type'] !== $releaseNote->check_type) {
+            return response()->json(['success' => false, 'message' => 'Check type is locked after approval.'], 422);
+        }
         if ($releaseNote->approved_at && array_key_exists('items', $data)) {
             // Approved lines cannot be changed or added to. Before the issue the
             // store may still drop a line that is not in stock, so what comes
@@ -653,6 +657,7 @@ class ReleaseNoteController extends Controller
             'kind'                  => 'nullable|in:new,rotable',
             'rotable_release'       => 'nullable|in:return,final',
             'trainset_asset_name'   => 'nullable|string|max:255',
+            'check_type'           => 'nullable|in:A,B,G',
             'work_order'            => 'nullable|string|max:255',
             'type'                  => 'nullable|in:pm,cm,hm',
             'plan_status'           => 'nullable|in:plan,over_plan',
@@ -663,7 +668,7 @@ class ReleaseNoteController extends Controller
     private function requesterAttributes(array $data): array
     {
         $attributes = [];
-        foreach (['kind', 'trainset_asset_name', 'work_order', 'type', 'plan_status', 'over_plan_reason', 'rotable_release'] as $key) {
+        foreach (['kind', 'trainset_asset_name', 'check_type', 'work_order', 'type', 'plan_status', 'over_plan_reason', 'rotable_release'] as $key) {
             if (array_key_exists($key, $data)) {
                 $attributes[$key] = $data[$key];
             }
@@ -687,6 +692,7 @@ class ReleaseNoteController extends Controller
             'over_plan_reason'          => 'nullable|string|max:500',
             'rotable_release'           => 'nullable|in:return,final',
             'trainset_asset_name'       => 'nullable|string|max:255',
+            'check_type'                => 'nullable|in:A,B,G',
             'work_order'                => 'nullable|string|max:255',
             'inventory_specialist_date' => 'nullable|date',
             'store_remark'              => 'nullable|string|max:500',
@@ -699,6 +705,7 @@ class ReleaseNoteController extends Controller
         return $this->itemRules() + [
             'date'                => 'nullable|date',
             'trainset_asset_name' => 'nullable|string|max:255',
+            'check_type'          => 'nullable|in:A,B,G',
             'work_order'          => 'nullable|string|max:255',
             'type'                => 'nullable|in:pm,cm,hm',
             'plan_status'         => 'nullable|in:plan,over_plan',
@@ -732,7 +739,7 @@ class ReleaseNoteController extends Controller
     private function fulfilAttributes(array $data): array
     {
         $attributes = [];
-        foreach (['date', 'type', 'plan_status', 'over_plan_reason', 'rotable_release', 'trainset_asset_name',
+        foreach (['date', 'type', 'plan_status', 'over_plan_reason', 'rotable_release', 'trainset_asset_name', 'check_type',
                   'work_order', 'inventory_specialist_date', 'store_remark'] as $key) {
             if (array_key_exists($key, $data)) {
                 $attributes[$key] = $data[$key];
@@ -745,7 +752,7 @@ class ReleaseNoteController extends Controller
     private function prepareAttributes(array $data): array
     {
         $attributes = [];
-        foreach (['date', 'trainset_asset_name', 'work_order', 'type',
+        foreach (['date', 'trainset_asset_name', 'check_type', 'work_order', 'type',
                   'plan_status', 'over_plan_reason', 'rotable_release', 'store_remark'] as $key) {
             if (array_key_exists($key, $data)) {
                 $attributes[$key] = $data[$key];
@@ -811,7 +818,7 @@ class ReleaseNoteController extends Controller
                     'serial_no'            => $row['serial_no'] ?? null,
                     'qty_returned'         => $row['qty_returned'] ?? null,
                     'actual_qty'           => $row['actual_qty'] ?? null,
-                    'check_type'           => $row['check_type'] ?? null,
+                    'check_type'           => $row['check_type'] ?? $previous?->check_type,
                     'receiver_employee_id' => $row['receiver_employee_id'] ?? null,
                     'receiver_name'        => $row['receiver_name'] ?? null,
                     'receiver_title'       => $row['receiver_title'] ?? null,
@@ -1004,7 +1011,7 @@ class ReleaseNoteController extends Controller
 
     /** Fields worth logging when they change on the header. */
     private const HEADER_FIELDS = [
-        'date', 'type', 'plan_status', 'over_plan_reason', 'rotable_release', 'trainset_asset_name',
+        'date', 'type', 'plan_status', 'over_plan_reason', 'rotable_release', 'trainset_asset_name', 'check_type',
         'work_order', 'store_remark',
     ];
 
