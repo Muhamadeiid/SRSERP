@@ -943,7 +943,7 @@ function BatchesModal({ initialNote, canFulfil, canPrepare, user, receivers, onC
   const [busy, setBusy] = useState('')
   const rotable = isRotable(note)
   const batches = note.batches || []
-  const mine = note.created_by === user?.id || canFulfil
+  const mine = Number(note.created_by) === Number(user?.id) || canFulfil
   const isOpen = additionsOpen(note)
   const settled = batches.every(batch => ['released', 'rejected'].includes(batch.status))
   const mayClose = mine && isOpen && note.status === 'released' && settled
@@ -1266,6 +1266,10 @@ export default function ReleaseNotesPage() {
   }
   const open = note => run(`open-${note.id}`, 'Could not open the release note.', async () => {
     const { note: full } = await getReleaseNote(note.id)
+    if (Number(full.created_by) === Number(user?.id) && (additionsOpen(full) || full.status === 'closed')) {
+      setBatchNote(full)
+      return
+    }
     // Store staff and the Material Controller both work in the fulfilment
     // modal; store staff just see fewer status controls. Engineers get the
     // tracker view of their own note.
@@ -1422,7 +1426,7 @@ export default function ReleaseNotesPage() {
                       <button onClick={() => open(note)} className="rounded-md border border-neutral-200 px-2 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">
                         {scope === 'mine' || !canPrepare ? 'Track' : canFulfil ? 'Review' : 'Issue'}
                       </button>
-                      {['approved', 'released', 'closed'].includes(note.status) && <button onClick={() => openBatches(note)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-neutral-200 px-2 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">{acting === `batches-${note.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Layers className="h-3.5 w-3.5" />}Visit items</button>}
+                      {['approved', 'released', 'closed'].includes(note.status) && <button onClick={() => openBatches(note)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-neutral-200 px-2 py-1.5 text-xs font-semibold text-secondary hover:bg-neutral-100">{acting === `batches-${note.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Layers className="h-3.5 w-3.5" />}{Number(note.created_by) === Number(user?.id) && additionsOpen(note) ? 'Add items' : 'Visit items'}</button>}
                       <button onClick={() => download(note)} title="Download Word" className="rounded-md border border-neutral-200 p-1.5 text-blue-700 hover:bg-blue-50">{rowIcon(`download-${note.id}`, Download)}</button>
                       <button onClick={() => duplicate(note)} title="Duplicate as a new request" aria-label={`Duplicate ${note.prn_number}`} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-neutral-200 px-2 py-1.5 text-xs font-semibold text-primary hover:bg-blue-50">{acting === `duplicate-${note.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Copy className="h-3.5 w-3.5" />}Duplicate</button>
                       {note.status !== 'closed' && (canFulfil || note.created_by === user?.id) && <button onClick={() => remove(note)} title="Delete" className="rounded-md border border-neutral-200 p-1.5 text-red-600 hover:bg-red-50">{rowIcon(`delete-${note.id}`, Trash2)}</button>}
