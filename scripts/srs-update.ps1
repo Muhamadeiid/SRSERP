@@ -229,7 +229,7 @@ Stop-SrsWeb $php
 # Also stops the scheduler, restarted below.
 Get-Process php -EA SilentlyContinue | Where-Object { $_.Path -eq $php } | Stop-Process -Force -EA SilentlyContinue
 Start-Sleep 2
-Start-SrsWeb -Php $php -Backend $backend -LogDir "$env:USERPROFILE\Desktop" -Log ${function:Log}
+Start-SrsWeb -Php $php -Backend $backend -LogDir "$env:USERPROFILE\Desktop" -Logger ${function:Log}
 
 Log "Starting Laravel scheduler..."
 Start-Process -FilePath $php `

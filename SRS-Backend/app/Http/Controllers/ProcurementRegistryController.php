@@ -21,6 +21,11 @@ use App\Services\ProcurementSopPolicy;
 class ProcurementRegistryController extends Controller
 {
     private const RATING_KEYS = ['c01','c02','c03','c04','c05','c06','c07','c08','c09','c10'];
+    /** SRS-PRC-P01-F01: every criterion must hold for an approved supplier. */
+    private const ASSESSMENT_CRITERIA = [
+        'valid_commercial_registration', 'valid_tax_registration', 'technical_support_available',
+        'timely_competitive_quotations', 'clear_payment_lead_time', 'clear_warranty_terms', 'ehs_compliant',
+    ];
     private const WEIGHTS = ['c01'=>15,'c02'=>15,'c03'=>10,'c04'=>10,'c05'=>5,'c06'=>10,'c07'=>5,'c08'=>10,'c09'=>5,'c10'=>15];
 
     private function canAccess(): bool
@@ -123,6 +128,19 @@ class ProcurementRegistryController extends Controller
                     && filled($candidate['ohs_acknowledgement_reference'] ?? null);
             }
             if (!$eligible) return response()->json(['message' => 'Supplier eligibility and contractor OH&S requirements must be complete before approval'], 422);
+        }
+        // Completing the assessment of a Pending supplier approves it, exactly
+        // as a complete assessment does when the supplier is first added; an
+        // approved supplier that no longer meets it goes back to Pending.
+        // Re-evaluation / suspension come from vendor evaluations and stay.
+        if (!array_key_exists('status', $allowed) && in_array($supplier->status, ['pending', 'approved'], true)) {
+            $candidate = array_merge($supplier->toArray(), $allowed);
+            $eligible = collect(self::ASSESSMENT_CRITERIA)->every(fn ($key) => !empty($candidate[$key]));
+            if (!empty($candidate['is_contractor'])) {
+                $eligible = $eligible && filled($candidate['ohs_instructions_acknowledged_at'] ?? null)
+                    && filled($candidate['ohs_acknowledgement_reference'] ?? null);
+            }
+            $allowed['status'] = $eligible ? 'approved' : 'pending';
         }
         $supplier->update($allowed);
         return response()->json(['success' => true, 'data' => $supplier->fresh(['preparer:id,name,e_signature','evaluations'])]);

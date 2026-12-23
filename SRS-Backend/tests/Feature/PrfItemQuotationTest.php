@@ -206,6 +206,33 @@ class PrfItemQuotationTest extends TestCase
         $this->getJson("/api/procurement/prfs/{$prf->id}")->assertOk()->assertJsonPath('data.purchase_order.id', $second['id']);
     }
 
+    public function test_completing_a_pending_supplier_assessment_makes_it_available_for_quotations(): void
+    {
+        [$prf, $items] = $this->prfWithItems(1);
+        Sanctum::actingAs($this->user('admin'));
+        $criteria = [
+            'valid_commercial_registration' => true, 'valid_tax_registration' => true,
+            'technical_support_available' => true, 'timely_competitive_quotations' => true,
+            'clear_payment_lead_time' => true, 'clear_warranty_terms' => true, 'ehs_compliant' => false,
+        ];
+
+        // One criterion missing: saved as Pending, and it cannot quote.
+        $supplier = $this->postJson('/api/procurement/suppliers', ['company_name' => 'New Vendor ' . Str::random(4)] + $criteria)
+            ->assertCreated()->assertJsonPath('data.status', 'pending')->json('data');
+        $quote = ['supplier_id' => $supplier['id'], 'received_date' => now()->toDateString(),
+            'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]]];
+        $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", $quote)->assertStatus(422);
+
+        // Completing the assessment approves it, and it can quote.
+        $this->putJson("/api/procurement/suppliers/{$supplier['id']}", ['ehs_compliant' => true])
+            ->assertOk()->assertJsonPath('data.status', 'approved');
+        $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", $quote)->assertCreated();
+
+        // Unticking a criterion sends it back to Pending.
+        $this->putJson("/api/procurement/suppliers/{$supplier['id']}", ['clear_warranty_terms' => false])
+            ->assertOk()->assertJsonPath('data.status', 'pending');
+    }
+
     private function poPayload(Prf $prf, array $quote): array
     {
         return [

@@ -60,7 +60,7 @@ if ($webRunning) {
     # Gateway + PHP workers with OPcache (falls back to a single PHP server).
     . $webScript
     Stop-SrsWeb $php
-    Start-SrsWeb -Php $php -Backend $bd -LogDir $logDir -Log ${function:Log}
+    Start-SrsWeb -Php $php -Backend $bd -LogDir $logDir -Logger ${function:Log}
 } else {
     Log "Starting PHP HTTP server on 0.0.0.0:8000..."
     Start-Process -FilePath $php -ArgumentList "-S","0.0.0.0:8000","-t","$bd\public" `

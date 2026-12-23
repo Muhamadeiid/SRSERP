@@ -1,7 +1,7 @@
 # Starts / stops the SRS-ERP web front on port 8000. Dot-source it:
 #   . "$PSScriptRoot\srs-web.ps1"
 #   Stop-SrsWeb -Php $php
-#   Start-SrsWeb -Php $php -Backend $backend -LogDir $logDir -Log ${function:Log}
+#   Start-SrsWeb -Php $php -Backend $backend -LogDir $logDir -Logger ${function:Log}
 #
 # Layout (2026-12-23): scripts\srs-gateway.js (Node) listens on 0.0.0.0:8000,
 # serves the built frontend itself and spreads API requests over several
@@ -55,7 +55,7 @@ function Stop-SrsWeb([string]$Php) {
     Start-Sleep 2
 }
 
-function Start-SrsWeb([string]$Php, [string]$Backend, [string]$LogDir, [scriptblock]$Log) {
+function Start-SrsWeb([string]$Php, [string]$Backend, [string]$LogDir, [scriptblock]$Logger) {
     $public = Join-Path $Backend 'public'
     $phpArgs = Get-SrsPhpArgs $Php $LogDir
     $gateway = Join-Path $SrsScriptsDir 'srs-gateway.js'
@@ -77,14 +77,14 @@ function Start-SrsWeb([string]$Php, [string]$Backend, [string]$LogDir, [scriptbl
         for ($i = 0; $i -lt 10; $i++) {
             Start-Sleep 1
             if (Test-SrsWeb) {
-                & $Log "Web started: gateway on 0.0.0.0:8000 with $($SrsWorkerPorts.Count) PHP workers (OPcache on)."
+                & $Logger "Web started: gateway on 0.0.0.0:8000 with $($SrsWorkerPorts.Count) PHP workers (OPcache on)."
                 return
             }
         }
-        & $Log "WARNING: the gateway did not answer; falling back to the single PHP server. See srs-gateway-err.log."
+        & $Logger "WARNING: the gateway did not answer; falling back to the single PHP server. See srs-gateway-err.log."
         Stop-SrsWeb $Php
     } else {
-        & $Log "Node or srs-gateway.js not found; using the single PHP server."
+        & $Logger "Node or srs-gateway.js not found; using the single PHP server."
     }
 
     Start-Process -FilePath $Php -ArgumentList ($phpArgs + @('-S', '0.0.0.0:8000', '-t', "`"$public`"")) `
@@ -93,5 +93,5 @@ function Start-SrsWeb([string]$Php, [string]$Backend, [string]$LogDir, [scriptbl
         -RedirectStandardError (Join-Path $LogDir 'php-server-err.log') `
         -WindowStyle Hidden
     Start-Sleep 3
-    & $Log "Web started: single PHP server on 0.0.0.0:8000."
+    & $Logger "Web started: single PHP server on 0.0.0.0:8000."
 }

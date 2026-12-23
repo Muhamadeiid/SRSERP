@@ -50,7 +50,7 @@ export default function PrfDetail() {
     setLoading(true)
     setErr('')
     try {
-      const [res, quotes, vendors] = await Promise.all([getPrf(id), getQuotations(id).catch(()=>({data:[]})), getSuppliers({status:'approved'}).catch(()=>({data:[]}))])
+      const [res, quotes, vendors] = await Promise.all([getPrf(id), getQuotations(id).catch(()=>({data:[]})), getSuppliers().catch(()=>({data:[]}))])
       setPrf(res?.data ?? null)
       setQuotations(quotes?.data ?? [])
       setSuppliers(vendors?.data ?? [])

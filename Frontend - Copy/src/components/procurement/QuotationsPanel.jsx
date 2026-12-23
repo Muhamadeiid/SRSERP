@@ -207,8 +207,10 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
               <label className="sm:col-span-2"><span className={LABEL}>Supplier Name</span>
                 <select required value={form.supplier_id} onChange={e => pickSupplier(e.target.value)} className={INPUT}>
                   <option value="">Select approved supplier</option>
-                  {suppliers.map(s => <option value={s.id} key={s.id}>{s.company_name}</option>)}
+                  {/* Only approved suppliers can quote; the others are listed so a new supplier is not "missing". */}
+                  {suppliers.map(s => <option value={s.id} key={s.id} disabled={s.status !== 'approved'}>{s.company_name}{s.status === 'approved' ? '' : ` — ${s.status === 'pending' ? 'assessment incomplete' : s.status.replace('_', '-')}`}</option>)}
                 </select>
+                {suppliers.some(s => s.status !== 'approved') && <span className="mt-1 block text-[11px] text-neutral-400">Greyed-out suppliers need their assessment completed in Procurement Records → Suppliers.</span>}
               </label>
               <label className="sm:col-span-2"><span className={LABEL}>Address</span>
                 <input value={form.supplier_address} onChange={e => setForm({ ...form, supplier_address: e.target.value })} className={INPUT} />
