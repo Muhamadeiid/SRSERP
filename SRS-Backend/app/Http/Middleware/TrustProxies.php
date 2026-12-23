@@ -9,7 +9,9 @@ class TrustProxies extends Middleware
 {
     public function handle(Request $request, \Closure $next)
     {
-        $this->proxies = config('srs.trusted_proxies', []);
+        // The production gateway (scripts/srs-gateway.js) runs on this machine
+        // and passes the real client address, so loopback is always trusted.
+        $this->proxies = array_values(array_unique(array_merge(config('srs.trusted_proxies', []), ['127.0.0.1', '::1'])));
         return parent::handle($request, $next);
     }
     /**

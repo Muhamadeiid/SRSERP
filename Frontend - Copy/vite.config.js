@@ -29,7 +29,10 @@ export default defineConfig({
           if (id.includes('lucide-react')) return 'vendor-icons'
           if (id.includes('axios')) return 'vendor-http'
           if (id.includes('exceljs')) return 'office-excel'
-          if (id.includes('docx') || id.includes('file-saver')) return 'office-word'
+          // file-saver is tiny; keep it out of the docx chunk so pages that only
+          // save files do not download the whole Word library.
+          if (id.includes('file-saver')) return 'vendor-filesaver'
+          if (id.includes('docx')) return 'office-word'
         },
       },
     },

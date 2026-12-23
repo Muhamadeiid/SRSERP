@@ -1,6 +1,8 @@
 import api from './axios'
 
-const POLL_INTERVAL_MS = 10_000
+// Every open tab polls the single PHP server, so keep this gentle and skip
+// hidden tabs (desktop pop-ups come through web push, not this poll).
+const POLL_INTERVAL_MS = 30_000
 const SNAPSHOT_EVENT = 'srs:notifications'
 const NEW_EVENT = 'srs:notification:new'
 
@@ -91,7 +93,7 @@ async function poll({ announce = true } = {}) {
 
 function schedule() {
   clearInterval(timer)
-  timer = window.setInterval(() => poll(), POLL_INTERVAL_MS)
+  timer = window.setInterval(() => { if (!document.hidden) poll() }, POLL_INTERVAL_MS)
 }
 
 function notifyOtherTabs(message) {

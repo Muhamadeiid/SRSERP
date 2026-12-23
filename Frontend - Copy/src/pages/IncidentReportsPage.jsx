@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { useSearchParams } from 'react-router-dom'
 import { Camera, Download, FileWarning, Loader2, Plus, Search, Trash2, X } from 'lucide-react'
-import { generateIncidentReport } from '../utils/generateIncidentReport'
 import { deleteIncidentReport, getIncidentReport, getIncidentReports, saveIncidentReport } from '../services/incidentReportService'
 import { searchEmployees } from '../services/employeeService'
 
@@ -191,7 +190,10 @@ export default function IncidentReportsPage() {
     closed: reports.filter(r => r.status === 'closed').length,
   }), [reports])
   const openReport = async report => setEditing(await getIncidentReport(report.id))
-  const downloadReport = async report => generateIncidentReport(await getIncidentReport(report.id))
+  const downloadReport = async report => {
+    const { generateIncidentReport } = await import('../utils/generateIncidentReport')
+    return generateIncidentReport(await getIncidentReport(report.id))
+  }
   const removeReport = async report => {
     if (!window.confirm(`Delete incident report ${report.report_no}? This action cannot be undone.`)) return
     await deleteIncidentReport(report.id)

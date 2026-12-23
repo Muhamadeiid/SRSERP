@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Download, History, Loader2, Save, Sparkles, Upload, X } from 'lucide-react'
 import { generateMaintenanceSchedule, getMaintenanceHistory, getMaintenanceSchedule, saveMaintenanceSchedule, uploadMaintenanceSchedule } from '../services/maintenanceService'
-import { exportMaintenanceSchedule } from '../utils/exportMaintenanceSchedule'
 
 const EMPTY_META = { k6: '', k5: '', c_col: '', k19: '', remark: '' }
 const META_COLUMNS = [['k6', 'K6', 70], ['k5', 'K5', 70], ['c_col', 'C', 70], ['k19', 'K19', 70], ['remark', 'Remark', 240]]
@@ -147,6 +146,7 @@ export default function MaintenanceSchedulePage() {
     if (!schedule) return
     setExporting(true); setNotice(null)
     try {
+      const { exportMaintenanceSchedule } = await import('../utils/exportMaintenanceSchedule')
       await exportMaintenanceSchedule({ schedule, entries, meta, year: cursor.year, month: cursor.month })
       setNotice({ text: 'Excel schedule downloaded successfully.' })
     } catch (error) { setNotice({ error: true, text: error.message || 'Could not create the Excel schedule.' }) }

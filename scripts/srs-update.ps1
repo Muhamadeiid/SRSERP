@@ -222,18 +222,14 @@ if ($LASTEXITCODE -ne 0) {
     Stop-Update "Laravel production cache rebuild failed."
 }
 
-# Restart the PHP HTTP server
-Log "Restarting PHP server..."
+# Restart the web front (gateway + PHP workers, see scripts\srs-web.ps1)
+Log "Restarting the web server..."
+. (Join-Path $bd 'scripts\srs-web.ps1')
+Stop-SrsWeb $php
+# Also stops the scheduler, restarted below.
 Get-Process php -EA SilentlyContinue | Where-Object { $_.Path -eq $php } | Stop-Process -Force -EA SilentlyContinue
 Start-Sleep 2
-$phpErrorLog = "$env:USERPROFILE\Desktop\php-error.log"
-Start-Process -FilePath $php `
-    -ArgumentList "-d","display_errors=0","-d","display_startup_errors=0","-d","log_errors=1","-d","error_log=$phpErrorLog","-S","0.0.0.0:8000","-t","$backend\public" `
-    -WorkingDirectory $backend `
-    -RedirectStandardOutput "$env:USERPROFILE\Desktop\php-server-out.log" `
-    -RedirectStandardError "$env:USERPROFILE\Desktop\php-server-err.log" `
-    -WindowStyle Hidden
-Start-Sleep 3
+Start-SrsWeb -Php $php -Backend $backend -LogDir "$env:USERPROFILE\Desktop" -Log ${function:Log}
 
 Log "Starting Laravel scheduler..."
 Start-Process -FilePath $php `

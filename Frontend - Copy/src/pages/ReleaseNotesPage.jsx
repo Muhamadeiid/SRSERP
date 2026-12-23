@@ -10,7 +10,6 @@ import {
 } from '../services/releaseNoteService'
 import { searchEmployees } from '../services/employeeService'
 import { errorText } from '../utils/errorText'
-import { generateReleaseNote } from '../utils/generateReleaseNote'
 import ItemNamePicker from '../components/releaseNotes/ItemNamePicker'
 import ItemsCatalog from '../components/releaseNotes/ItemsCatalog'
 
@@ -1304,7 +1303,10 @@ export default function ReleaseNotesPage() {
     else setRequesting(full)
   })
   const download = note => run(`download-${note.id}`, 'Could not create the Word file.',
-    async () => generateReleaseNote((await getReleaseNote(note.id)).note))
+    async () => {
+      const { generateReleaseNote } = await import('../utils/generateReleaseNote')
+      return generateReleaseNote((await getReleaseNote(note.id)).note)
+    })
   const duplicate = note => run(`duplicate-${note.id}`, 'Could not duplicate the release note.', async () => {
     const { note: full } = await getReleaseNote(note.id)
     setDuplicating({ ...full, items: activeItems(full) })

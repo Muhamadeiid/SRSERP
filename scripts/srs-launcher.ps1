@@ -23,7 +23,7 @@ Log "=== SRS launcher starting ==="
 # Skip if already running
 $mysqlRunning = @(Get-Process mysqld -EA SilentlyContinue).Count -gt 0
 $phpProcesses = @(Get-CimInstance Win32_Process -Filter "Name='php.exe'" -EA SilentlyContinue)
-$phpRunning = @($phpProcesses | Where-Object { $_.CommandLine -match '\s-S\s+0\.0\.0\.0:8000' }).Count -gt 0
+$webRunning = @(Get-NetTCPConnection -LocalPort 8000 -State Listen -EA SilentlyContinue).Count -gt 0
 $schedulerRunning = @($phpProcesses |
     Where-Object { $_.CommandLine -match 'artisan\s+schedule:work' }).Count -gt 0
 
@@ -53,8 +53,14 @@ Log "Ensuring Laravel production caches are ready..."
 Set-Location $bd
 & $php artisan optimize 2>&1 | ForEach-Object { Log "  $_" }
 
-if ($phpRunning) {
-    Log "PHP server already running - skipping"
+$webScript = Join-Path $stack 'srserp\scripts\srs-web.ps1'
+if ($webRunning) {
+    Log "Web server already listening on 8000 - skipping"
+} elseif (Test-Path $webScript) {
+    # Gateway + PHP workers with OPcache (falls back to a single PHP server).
+    . $webScript
+    Stop-SrsWeb $php
+    Start-SrsWeb -Php $php -Backend $bd -LogDir $logDir -Log ${function:Log}
 } else {
     Log "Starting PHP HTTP server on 0.0.0.0:8000..."
     Start-Process -FilePath $php -ArgumentList "-S","0.0.0.0:8000","-t","$bd\public" `
