@@ -610,9 +610,18 @@ function RequestModal({ note, duplicateFrom, kind: newKind = 'new', receivers, r
                 {items.map((item, index) => <tr key={index} className="border-t border-neutral-100">
                   <td className="px-3 py-1 text-neutral-400">{index + 1}</td>
                   <td className="px-3 py-1">
-                    {item.code
-                      ? <span className="rounded bg-secondary/10 px-1.5 py-0.5 font-mono text-[11px] font-bold text-secondary">{item.code}</span>
-                      : <span className="text-xs text-neutral-300">—</span>}
+                    <ItemNamePicker
+                      searchBy="code"
+                      disabled={locked}
+                      className={gridInput}
+                      placeholder="Search code"
+                      value={item.code}
+                      onType={code => setItem(index, { code, item_name: '', inventory_item_id: '' })}
+                      onPick={picked => setItem(index, {
+                        code: picked.item_code, item_name: picked.description, inventory_item_id: picked.id,
+                        ...(picked.unit ? { unit: picked.unit } : {}),
+                      })}
+                    />
                   </td>
                   <td className="px-1 py-1">
                     <ItemNamePicker
@@ -849,7 +858,10 @@ function FulfilModal({ note, specialist, canFulfil, receivers, onClose, onSaved 
             <tbody>
               {form.items.map((item, index) => <tr key={index} className="group border-t border-neutral-100">
                 <td className="px-2 py-1 text-neutral-400">{index + 1}</td>
-                <td className="px-1 py-1"><input disabled={!editable} className={gridInput} maxLength={100} value={item.code} onChange={e => setItem(index, { code: e.target.value })} /></td>
+                <td className="px-1 py-1"><ItemNamePicker searchBy="code" disabled={linesLocked} className={gridInput} placeholder="Search code" value={item.code} onType={code => setItem(index, { code, item_name: '' })} onPick={picked => setItem(index, {
+                  code: picked.item_code, item_name: picked.description,
+                  ...(picked.unit ? { unit: picked.unit } : {}),
+                })} /></td>
                 <td className="px-1 py-1">
                   <ItemNamePicker
                     disabled={linesLocked}
@@ -1041,6 +1053,12 @@ function BatchesModal({ initialNote, canFulfil, canPrepare, user, receivers, onC
 
   /** The inputs of one new line, each with its label. */
   const fields = (row, index) => [
+    ['Code', <ItemNamePicker key="code" searchBy="code" className={inputClass} placeholder="Search code" value={row.code}
+      onType={code => setRow(index, { code, item_name: '', inventory_item_id: '' })}
+      onPick={picked => setRow(index, {
+        code: picked.item_code, item_name: picked.description, inventory_item_id: picked.id || '',
+        ...(picked.unit ? { unit: picked.unit } : {}),
+      })} />],
     ['Item name', <ItemNamePicker key="item" className={inputClass} placeholder="Name, code or part no." value={row.item_name}
       onType={name => setRow(index, { item_name: name, inventory_item_id: '', code: '' })}
       onPick={picked => setRow(index, {

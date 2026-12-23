@@ -1,8 +1,8 @@
 import api from './axios'
 
 /** Suggestions for the Release Note item picker — open to everyone. */
-export const searchInventoryItems = q =>
-  api.get('/inventory-items/search', { params: { q } }).then(r => r.data?.data ?? [])
+export const searchInventoryItems = (q, field = 'name') =>
+  api.get('/inventory-items/search', { params: { q, field } }).then(r => r.data?.data ?? [])
 
 /** Full items list — Material Controller (and admin) only. */
 export const getInventoryItems = (params = {}) =>

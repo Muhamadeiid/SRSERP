@@ -53,22 +53,26 @@ class InventoryItemController extends Controller
             : response()->json(['success' => false, 'message' => 'Only the Material Controller can manage the items list.'], 403);
     }
 
-    /** GET /inventory-items/search?q=  — suggestions while typing an item name. */
+    /** GET /inventory-items/search?q=  — suggestions by item name or code. */
     public function search(Request $request): JsonResponse
     {
         $term = trim((string) $request->input('q', ''));
-        if (mb_strlen($term) < 2) {
+        if (mb_strlen($term) < 1) {
             return response()->json(['success' => true, 'data' => []]);
         }
 
         $like = '%' . addcslashes($term, '%_\\') . '%';
+        $codeOnly = $request->input('field') === 'code';
         $items = InventoryItem::query()
-            ->where(fn ($q) => $q->where('description', 'like', $like)
-                ->orWhere('item_code', 'like', $like)
-                ->orWhere('hrc_part_no', 'like', $like)
-                ->orWhere('supplier_part_no', 'like', $like))
-            // Names that start with what was typed come first.
-            ->orderByRaw('CASE WHEN description LIKE ? THEN 0 ELSE 1 END', [addcslashes($term, '%_\\') . '%'])
+            ->where(fn ($q) => $codeOnly
+                ? $q->where('item_code', 'like', $like)
+                : $q->where('description', 'like', $like)
+                    ->orWhere('item_code', 'like', $like)
+                    ->orWhere('hrc_part_no', 'like', $like)
+                    ->orWhere('supplier_part_no', 'like', $like))
+            ->orderByRaw('CASE WHEN item_code = ? THEN 0 WHEN item_code LIKE ? THEN 1 WHEN description LIKE ? THEN 2 ELSE 3 END', [
+                $term, addcslashes($term, '%_\\') . '%', addcslashes($term, '%_\\') . '%',
+            ])
             ->orderBy('description')
             ->limit(15)
             ->get(['id', 'category', 'item_code', 'description', 'unit', 'hrc_part_no', 'supplier_part_no']);

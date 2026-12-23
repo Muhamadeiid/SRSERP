@@ -7,7 +7,7 @@ import { searchInventoryItems } from '../../services/inventoryItemService'
  * hands back the catalogue entry (so the code and unit fill in); typing a
  * name that is not in the list is fine too — it simply has no code.
  */
-export default function ItemNamePicker({ value, disabled, autoFocus, className, placeholder, onType, onPick }) {
+export default function ItemNamePicker({ value, disabled, autoFocus, className, placeholder, onType, onPick, searchBy = 'name' }) {
   const [results, setResults] = useState([])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -34,16 +34,16 @@ export default function ItemNamePicker({ value, disabled, autoFocus, className, 
   useEffect(() => {
     clearTimeout(timer.current)
     const term = (value || '').trim()
-    if (!typed || term.length < 2) { setResults([]); setLoading(false); return undefined }
+    if (!typed || term.length < 1) { setResults([]); setLoading(false); return undefined }
     setLoading(true)
     timer.current = setTimeout(() => {
-      searchInventoryItems(term)
+      searchInventoryItems(term, searchBy)
         .then(data => { setResults(data); setOpen(true); setActive(-1) })
         .catch(() => setResults([]))
         .finally(() => setLoading(false))
     }, 250)
     return () => clearTimeout(timer.current)
-  }, [value, typed])
+  }, [value, typed, searchBy])
 
   const pick = item => {
     onPick(item)
@@ -66,7 +66,7 @@ export default function ItemNamePicker({ value, disabled, autoFocus, className, 
       autoFocus={autoFocus}
       disabled={disabled}
       className={className}
-      maxLength={500}
+      maxLength={searchBy === 'code' ? 100 : 500}
       placeholder={placeholder}
       value={value}
       autoComplete="off"
@@ -95,7 +95,7 @@ export default function ItemNamePicker({ value, disabled, autoFocus, className, 
           </small>
         </span>
       </button>)}
-      <p className="bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-400">Not in the list? Keep typing — it will be saved without a code.</p>
+      {searchBy !== 'code' && <p className="bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-400">Not in the list? Keep typing — it will be saved without a code.</p>}
     </div>}
   </div>
 }
