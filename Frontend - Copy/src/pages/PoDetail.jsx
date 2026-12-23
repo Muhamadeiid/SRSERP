@@ -20,6 +20,7 @@ export default function PoDetail() {
   const [loading,     setLoading]     = useState(true)
   const [err,         setErr]         = useState('')
   const [busy,        setBusy]        = useState(false)
+  const [confirmCancel, setConfirmCancel] = useState(false)
   const [editingNo,   setEditingNo]   = useState(false)
   const [poNoDraft,   setPoNoDraft]   = useState('')
   const [savingNo,    setSavingNo]    = useState(false)
@@ -357,10 +358,23 @@ export default function PoDetail() {
                 Mark as Received
               </button>
             )}
-            {canEdit && <button onClick={() => changeStatus('cancelled')} disabled={busy}
+            {canEdit && !confirmCancel && <button onClick={() => setConfirmCancel(true)} disabled={busy}
               className="px-4 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors disabled:opacity-50">
               Cancel PO
             </button>}
+            {canEdit && confirmCancel && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5">
+                <span className="text-xs text-red-700">Cancel this PO only? The PRF stays open and {po.po_number} goes to the next PO.</span>
+                <button onClick={() => { setConfirmCancel(false); changeStatus('cancelled') }} disabled={busy}
+                  className="px-3 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-md disabled:opacity-50">
+                  Yes, cancel PO
+                </button>
+                <button onClick={() => setConfirmCancel(false)} disabled={busy}
+                  className="px-3 py-1.5 text-xs font-semibold text-neutral-600 bg-white border border-neutral-200 rounded-md">
+                  Keep
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

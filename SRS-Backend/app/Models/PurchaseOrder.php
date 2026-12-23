@@ -86,20 +86,47 @@ class PurchaseOrder extends Model
         return $this->belongsTo(ProcurementBudgetPlan::class, 'budget_plan_id');
     }
 
+    /**
+     * Next PO number: POF-EG1-{YEAR}-{SEQ4}.
+     *
+     * A cancelled PO gives its number back (it is renamed "<number>-VOID"),
+     * so the lowest released number is used first; otherwise the highest
+     * number in use + 1. Call inside a transaction: the rows are locked.
+     */
     public static function generateNumber(?int $year = null): string
     {
         $year   = $year ?: (int) date('Y');
         $prefix = "POF-EG1-{$year}-";
 
-        $highest = static::where('po_number', 'like', $prefix . '%')
-            ->pluck('po_number')
-            ->map(fn (string $number) => substr($number, strlen($prefix)))
-            ->filter(fn (string $tail) => ctype_digit($tail))
-            ->map(fn (string $tail) => (int) $tail)
-            ->max();
+        $numbers = static::where('po_number', 'like', $prefix . '%')
+            ->lockForUpdate()
+            ->pluck('po_number');
 
-        $next = ($highest ?? 0) + 1;
+        $inUse = [];
+        $released = [];
+        foreach ($numbers as $number) {
+            $tail = substr($number, strlen($prefix));
+            if (ctype_digit($tail)) {
+                $inUse[(int) $tail] = true;
+            } elseif (preg_match('/^(\d+)-VOID(?:-\d+)?$/', $tail, $m)) {
+                $released[] = (int) $m[1];
+            }
+        }
+
+        $free = array_values(array_filter(array_unique($released), fn (int $seq) => !isset($inUse[$seq])));
+        $next = $free ? min($free) : (($inUse ? max(array_keys($inUse)) : 0) + 1);
 
         return $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+    }
+
+    /** The number a cancelled PO keeps, freeing its own number for reuse. */
+    public static function voidNumber(string $number, int $id): string
+    {
+        $base = preg_replace('/-VOID(?:-\d+)?$/', '', $number);
+        $void = "{$base}-VOID";
+
+        return static::where('po_number', $void)->where('id', '!=', $id)->exists()
+            ? "{$void}-{$id}"
+            : $void;
     }
 }

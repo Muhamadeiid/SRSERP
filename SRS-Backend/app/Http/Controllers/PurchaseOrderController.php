@@ -297,7 +297,8 @@ class PurchaseOrderController extends Controller
 
         if (isset($data['status']) && $data['status'] !== $po->status) {
             $allowedTransition = match ($data['status']) {
-                'cancelled' => true,
+                // A received PO has goods in the store; it cannot be cancelled.
+                'cancelled' => $po->status !== 'received',
                 'issued' => $po->approval_status === 'approved',
                 'received' => $po->status === 'issued' && $po->approval_status === 'approved' && $po->dispatched_at,
                 'draft' => in_array($po->approval_status, ['draft', 'rejected'], true),
@@ -357,15 +358,11 @@ class PurchaseOrderController extends Controller
                 'dispatch_reference' => $data['dispatch_reference'] ?? null,
             ], fn($v) => $v !== null));
 
-            // When PO is cancelled, void the linked PRF number so it can be reused
-            if ($cancellingNow && $po->prf_id) {
-                $prf = Prf::find($po->prf_id);
-                if ($prf && ! str_ends_with($prf->prf_number, '-VOID')) {
-                    $prf->update([
-                        'prf_number' => $prf->prf_number . '-VOID',
-                        'status'     => 'cancelled',
-                    ]);
-                }
+            // Cancelling a PO cancels only that PO (decision of 2026-12-23): the
+            // PRF stays as it is, so its items can get a corrected quotation or
+            // a new PO, and the PO number is released for the next PO.
+            if ($cancellingNow) {
+                $po->update(['po_number' => PurchaseOrder::voidNumber($po->po_number, $po->id)]);
             }
 
             if (isset($data['items'])) {

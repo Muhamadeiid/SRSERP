@@ -98,9 +98,10 @@ class Prf extends Model
         return $this->hasMany(PrfApproval::class)->orderBy('id');
     }
 
+    /** The live PO of a whole-PRF order; a cancelled PO frees the PRF for a new one. */
     public function purchaseOrder()
     {
-        return $this->hasOne(PurchaseOrder::class, 'prf_id');
+        return $this->hasOne(PurchaseOrder::class, 'prf_id')->where('status', '!=', 'cancelled');
     }
 
     /** A PRF split across several quotations has one PO per quotation. */

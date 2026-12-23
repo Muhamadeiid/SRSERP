@@ -146,6 +146,66 @@ class PrfItemQuotationTest extends TestCase
         ])->assertCreated();
     }
 
+    public function test_cancelling_a_po_keeps_the_prf_and_gives_its_number_to_the_next_po(): void
+    {
+        [$prf, $items] = $this->prfWithItems(2);
+        $supplier = $this->supplier();
+        Sanctum::actingAs($this->user('admin'));
+        $quote = fn (array $lines) => $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $supplier->id,
+            'received_date' => now()->toDateString(),
+            'items' => $lines,
+        ])->assertCreated()->json('data');
+
+        $q1 = $quote([['prf_item_id' => $items[0]->id, 'unit_price' => 10]]);
+        $q2 = $quote([['prf_item_id' => $items[1]->id, 'unit_price' => 4]]);
+        $po1 = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q1))->assertCreated()->json('data');
+        $po2 = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q2))->assertCreated()->json('data');
+        $seq = fn (string $number) => (int) substr($number, -4);
+        $this->assertSame($seq($po1['po_number']) + 1, $seq($po2['po_number']));
+
+        // Cancelling PO 1 cancels only that PO; the PRF and PO 2 are untouched.
+        $this->putJson("/api/procurement/pos/{$po1['id']}", ['status' => 'cancelled'])
+            ->assertOk()->assertJsonPath('data.po_number', $po1['po_number'] . '-VOID');
+        $this->assertSame('completed', $prf->fresh()->status);
+        $this->assertStringNotContainsString('VOID', $prf->fresh()->prf_number);
+        $this->assertSame($po2['po_number'], \App\Models\PurchaseOrder::find($po2['id'])->po_number);
+
+        // The wrong quotation can be removed and redone with another item...
+        $this->deleteJson("/api/procurement/prfs/{$prf->id}/quotations/{$q1['id']}")->assertOk();
+        $this->assertSame('approved', $prf->fresh()->status);
+        $q1b = $quote([['prf_item_id' => $items[0]->id, 'unit_price' => 9]]);
+
+        // ...and its new PO takes the released number back.
+        $redo = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q1b))->assertCreated()->json('data');
+        $this->assertSame($po1['po_number'], $redo['po_number']);
+
+        // Cancelling the same number twice keeps both cancelled rows unique.
+        $this->putJson("/api/procurement/pos/{$redo['id']}", ['status' => 'cancelled'])
+            ->assertOk()->assertJsonPath('data.po_number', $po1['po_number'] . "-VOID-{$redo['id']}");
+        $again = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q1b))->assertCreated()->json('data');
+        $this->assertSame($po1['po_number'], $again['po_number']);
+        $this->assertSame($seq($po2['po_number']) + 1, $seq(\App\Models\PurchaseOrder::generateNumber()));
+    }
+
+    public function test_a_whole_prf_po_can_be_cancelled_and_created_again(): void
+    {
+        [$prf, $items] = $this->prfWithItems(1);
+        Sanctum::actingAs($this->user('admin'));
+        $payload = ['prf_id' => $prf->id, 'items' => [[
+            'prf_item_id' => $items[0]->id, 'item_description' => 'Item 1', 'qty' => 2, 'unit_price' => 5,
+        ]]];
+
+        $first = $this->postJson('/api/procurement/pos', $payload)->assertCreated()->json('data');
+        $this->postJson('/api/procurement/pos', $payload)->assertStatus(422);
+        $this->putJson("/api/procurement/pos/{$first['id']}", ['status' => 'cancelled'])->assertOk();
+        $this->assertSame('approved', $prf->fresh()->status);
+
+        $second = $this->postJson('/api/procurement/pos', $payload)->assertCreated()->json('data');
+        $this->assertSame($first['po_number'], $second['po_number']);
+        $this->getJson("/api/procurement/prfs/{$prf->id}")->assertOk()->assertJsonPath('data.purchase_order.id', $second['id']);
+    }
+
     private function poPayload(Prf $prf, array $quote): array
     {
         return [

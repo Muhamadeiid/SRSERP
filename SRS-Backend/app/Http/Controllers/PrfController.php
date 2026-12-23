@@ -517,7 +517,7 @@ class PrfController extends Controller
             if ($lockedPrf->status !== 'approved') {
                 return response()->json(['success' => false, 'message' => 'Only a fully approved PRF can be deleted'], 422);
             }
-            if ($lockedPrf->purchaseOrder()->exists()) {
+            if ($lockedPrf->purchaseOrders()->exists()) {
                 return response()->json(['success' => false, 'message' => 'This PRF is linked to a PO and cannot be deleted'], 422);
             }
 
