@@ -335,14 +335,20 @@ class PurchaseOrderController extends Controller
             return response()->json(['message' => 'Approved PO commercial data is locked; cancel and create a new cycle to change it'], 422);
         }
         // A PO made from an item-level quotation stays tied to that quotation.
-        if (array_key_exists('selected_quotation_id', $data)
-            && (int) ($data['selected_quotation_id'] ?? 0) !== (int) $po->selected_quotation_id) {
+        $quotationChanged = array_key_exists('selected_quotation_id', $data)
+            && (int) ($data['selected_quotation_id'] ?? 0) !== (int) $po->selected_quotation_id;
+        $nextQuote = null;
+        if ($quotationChanged) {
             $current = $po->selected_quotation_id ? ProcurementQuotation::withCount('items')->find($po->selected_quotation_id) : null;
-            $next = !empty($data['selected_quotation_id']) ? ProcurementQuotation::withCount('items')->find($data['selected_quotation_id']) : null;
+            $next = !empty($data['selected_quotation_id']) ? ProcurementQuotation::withCount('items')->with('supplier')->find($data['selected_quotation_id']) : null;
             if (($current && $current->items_count > 0) || ($next && $next->items_count > 0)
                 || ($next && (int) $next->prf_id !== (int) $po->prf_id)) {
                 return response()->json(['message' => 'The quotation of this PO cannot be changed'], 422);
             }
+            if ($next && $next->supplier?->status !== 'approved') {
+                return response()->json(['message' => 'Only approved vendors can be selected'], 422);
+            }
+            $nextQuote = $next;
         }
 
         if (isset($data['status']) && $data['status'] !== $po->status) {
@@ -375,7 +381,7 @@ class PurchaseOrderController extends Controller
             }
         }
 
-        return DB::transaction(function () use ($po, $data) {
+        return DB::transaction(function () use ($po, $data, $quotationChanged, $nextQuote) {
             $cancellingNow = ($data['status'] ?? null) === 'cancelled'
                 && $po->status !== 'cancelled';
 
@@ -407,6 +413,18 @@ class PurchaseOrderController extends Controller
                 'dispatched_to'    => $data['dispatched_to']    ?? null,
                 'dispatch_reference' => $data['dispatch_reference'] ?? null,
             ], fn($v) => $v !== null));
+
+            if ($quotationChanged) {
+                $supplier = $nextQuote?->supplier;
+                $po->update([
+                    'selected_quotation_id' => $nextQuote?->id,
+                    'supplier_id' => $supplier?->id,
+                    'vendor' => $supplier?->company_name ?? ($data['vendor'] ?? $po->vendor),
+                    'vendor_address' => $nextQuote?->supplier_address ?: $supplier?->company_address,
+                    'vendor_contact' => $supplier?->interface_person,
+                    'vendor_phone_email' => $nextQuote?->supplier_phone ?: ($supplier?->phone_email ?: $supplier?->contact_number),
+                ]);
+            }
 
             // Cancelling a PO cancels only that PO (decision of 2026-12-23): the
             // PRF stays as it is, so its items can get a corrected quotation or

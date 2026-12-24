@@ -76,7 +76,7 @@ export default function PrfDashboard() {
       const [prfResult, poResult, supplierResult] = await Promise.allSettled([
         getPrfs(),
         canSeePOs ? getPos() : Promise.resolve({ data: [] }),
-        canSeePOs ? getSuppliers() : Promise.resolve({ data: [] }),
+        canSeePOs ? getSuppliers({ summary: 1 }) : Promise.resolve({ data: [] }),
       ])
       if (prfResult.status === 'rejected') throw prfResult.reason
       setPrfs(prfResult.value?.data ?? [])

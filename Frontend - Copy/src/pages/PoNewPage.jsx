@@ -55,7 +55,7 @@ export default function PoNewPage() {
   const loadPrf = useCallback(async () => {
     setLoadingPrf(true)
     try {
-      const [res, quoteRes, budgetRes, supplierRes] = await Promise.all([getPrf(prfId), getQuotations(prfId), getBudgets(), getSuppliers()])
+      const [res, quoteRes, budgetRes, supplierRes] = await Promise.all([getPrf(prfId), getQuotations(prfId), getBudgets(), getSuppliers({ summary: 1 })])
       const data = res?.data
       // Item-level quotations open this page with ?quote=; the selector below is for older whole-PRF quotations.
       const wholeQuotes = (quoteRes?.data ?? []).filter(q => !(q.items ?? []).length)

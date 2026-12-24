@@ -57,8 +57,10 @@ class ProcurementRegistryController extends Controller
     public function suppliers(Request $request): JsonResponse
     {
         if (!$this->canAccess()) return response()->json(['message' => 'Forbidden'], 403);
-        $q = ProcurementSupplier::with(['preparer:id,name,e_signature', 'evaluations.preparer:id,name,e_signature'])
-            ->orderBy('company_name');
+        $q = ProcurementSupplier::query()->orderBy('company_name');
+        if (!$request->boolean('summary')) {
+            $q->with('evaluations');
+        }
         if ($request->filled('status')) $q->where('status', $request->status);
         if ($request->filled('search')) {
             $search = $request->search;

@@ -15,6 +15,19 @@ class PrfItemQuotationTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_supplier_summary_omits_evaluations_and_signatures(): void
+    {
+        $supplier = $this->supplier();
+        Sanctum::actingAs($this->user('admin'));
+
+        $response = $this->getJson('/api/procurement/suppliers?summary=1')->assertOk();
+        $row = collect($response->json('data'))->firstWhere('id', $supplier->id);
+
+        $this->assertSame($supplier->company_name, $row['company_name']);
+        $this->assertArrayNotHasKey('evaluations', $row);
+        $this->assertArrayNotHasKey('preparer', $row);
+    }
+
     public function test_a_prf_split_across_quotations_gets_one_po_each_and_completes_when_all_items_are_quoted(): void
     {
         [$prf, $items] = $this->prfWithItems(3);
@@ -228,6 +241,49 @@ class PrfItemQuotationTest extends TestCase
         $second = $this->postJson('/api/procurement/pos', $payload)->assertCreated()->json('data');
         $this->assertSame($first['po_number'], $second['po_number']);
         $this->getJson("/api/procurement/prfs/{$prf->id}")->assertOk()->assertJsonPath('data.purchase_order.id', $second['id']);
+    }
+
+    public function test_changing_a_draft_po_quotation_updates_its_vendor_snapshot(): void
+    {
+        [$prf, $items] = $this->prfWithItems(1);
+        $supplierA = $this->supplier();
+        $supplierB = $this->supplier();
+        Sanctum::actingAs($this->user('admin'));
+
+        $quoteA = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $supplierA->id,
+            'price_before_vat' => 10,
+            'technical_compliant' => true,
+            'ehs_compliant' => true,
+        ])->assertCreated()->json('data');
+        $quoteB = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $supplierB->id,
+            'price_before_vat' => 12,
+            'technical_compliant' => true,
+            'ehs_compliant' => true,
+        ])->assertCreated()->json('data');
+        $po = $this->postJson('/api/procurement/pos', [
+            'prf_id' => $prf->id,
+            'selected_quotation_id' => $quoteA['id'],
+            'items' => [[
+                'prf_item_id' => $items[0]->id, 'item_description' => 'Item 1',
+                'qty' => 2, 'unit_price' => 5,
+            ]],
+        ])->assertCreated()->json('data');
+
+        $this->putJson("/api/procurement/pos/{$po['id']}", [
+            'selected_quotation_id' => $quoteB['id'],
+        ])->assertOk()
+            ->assertJsonPath('data.selected_quotation_id', $quoteB['id'])
+            ->assertJsonPath('data.supplier_id', $supplierB->id)
+            ->assertJsonPath('data.vendor', $supplierB->company_name);
+
+        $this->putJson("/api/procurement/pos/{$po['id']}", [
+            'selected_quotation_id' => null,
+        ])->assertOk()
+            ->assertJsonPath('data.selected_quotation_id', null)
+            ->assertJsonPath('data.supplier_id', null)
+            ->assertJsonPath('data.vendor_address', null);
     }
 
     public function test_completing_a_pending_supplier_assessment_makes_it_available_for_quotations(): void
