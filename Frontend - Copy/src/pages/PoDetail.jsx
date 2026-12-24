@@ -32,8 +32,11 @@ export default function PoDetail() {
   const canApproveStage = (po?.approval_status === 'pending_procurement' && ['admin','procurement','purchasing'].includes(user?.role))
     || (po?.approval_status === 'pending_depot' && ['admin','depot_manager'].includes(user?.role))
     || (po?.approval_status === 'pending_management' && user?.role === 'admin')
-  const hasLinkedIgi  = !!po?.igi
-  const canCreateIgi  = canEdit && po?.status === 'received' && !hasLinkedIgi
+  // A PO can arrive in several deliveries: one IGI per delivery until nothing is left.
+  const igis          = po?.igis ?? (po?.igi ? [po.igi] : [])
+  const hasLinkedIgi  = igis.length > 0
+  const remainingQty  = Number(po?.remaining_qty ?? (hasLinkedIgi ? 0 : 1))
+  const canCreateIgi  = canEdit && po?.status === 'received' && remainingQty > 0
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -196,17 +199,18 @@ export default function PoDetail() {
             {PO_STATUS_LABELS[po.status]}
           </span>
           <span className="inline-flex items-center px-3 py-1 text-xs font-bold rounded-full border bg-amber-50 text-amber-700 border-amber-200 capitalize">Approval: {(po.approval_status||'draft').replaceAll('_',' ')}</span>
-          {hasLinkedIgi && (
-            <button onClick={() => navigate(`/procurement/igi/${po.igi.id}`)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors ${IGI_STATUS_STYLES[po.igi.status]}`}>
+          {igis.map(g => (
+            <button key={g.id} onClick={() => navigate(`/procurement/igi/${g.id}`)} title={g.igi_number}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors ${IGI_STATUS_STYLES[g.status]}`}>
               <ClipboardCheck className="w-3.5 h-3.5" />
-              IGI: {IGI_STATUS_LABELS[po.igi.status]}
+              {igis.length > 1 ? g.igi_number : 'IGI'}: {IGI_STATUS_LABELS[g.status]}
             </button>
-          )}
+          ))}
           {canCreateIgi && (
             <button onClick={() => navigate(`/procurement/igi/new/${po.id}`)}
+              title={hasLinkedIgi ? `${remainingQty} still to be received` : undefined}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-secondary-700 hover:bg-secondary-700/90 text-white text-xs font-bold rounded-lg transition-colors">
-              <ClipboardCheck className="w-3.5 h-3.5" /> Create IGI
+              <ClipboardCheck className="w-3.5 h-3.5" /> {hasLinkedIgi ? 'Create IGI for next delivery' : 'Create IGI'}
             </button>
           )}
           <button onClick={handleExcel}

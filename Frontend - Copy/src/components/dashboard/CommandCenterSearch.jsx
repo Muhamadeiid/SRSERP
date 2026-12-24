@@ -38,6 +38,7 @@ const PAGES = [
   { label: 'PRF Master List', group: 'Procurement', path: '/procurement/master', keywords: 'prf purchase master requests', roles: PROC_FULL },
   { label: 'PO Master List', group: 'Procurement', path: '/procurement/master/po', keywords: 'po purchase orders master list excel', roles: PROC_FULL },
   { label: 'IGI Master List', group: 'Procurement', path: '/procurement/master/igi', keywords: 'igi incoming goods inspection master list', roles: PROC_FULL },
+  { label: 'Master List PR PO Control Sheet', group: 'Procurement', path: '/procurement/master/control', keywords: 'f09 control sheet master pr po dashboard ماستر', roles: PROC_FULL },
 
   { label: 'Maintenance', group: 'Maintenance', path: '/maintenance', keywords: 'maintenance jobs صيانة', maintenance: true },
   { label: 'Corrective Maintenance', group: 'Maintenance', path: '/maintenance/cm', keywords: 'cm corrective intervention صيانة تصحيحية', maintenance: true },

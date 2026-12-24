@@ -28,6 +28,7 @@ use App\Http\Controllers\WithdrawalController;
 use App\Http\Controllers\PublicHolidayController;
 use App\Http\Controllers\MaintenanceTaskController;
 use App\Http\Controllers\MaintenanceScheduleController;
+use App\Http\Controllers\ProcurementMasterController;
 use App\Http\Controllers\PushController;
 use App\Http\Controllers\ResignationRequestController;
 use App\Http\Controllers\InterventionShiftPlanController;
@@ -235,6 +236,9 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::get('/prfs/{prf}/quotations', [ProcurementRegistryController::class, 'quotations']);
         Route::post('/prfs/{prf}/quotations', [ProcurementRegistryController::class, 'storeQuotation']);
         Route::delete('/prfs/{prf}/quotations/{quotation}', [ProcurementRegistryController::class, 'destroyQuotation']);
+        Route::get('/master-control', [ProcurementMasterController::class, 'index']);
+        Route::post('/master-control/import', [ProcurementMasterController::class, 'import']);
+        Route::patch('/master-control/prfs/{prf}/department', [ProcurementMasterController::class, 'updateDepartment']);
         Route::get('/budgets', [ProcurementRegistryController::class, 'budgets']);
         Route::post('/budgets', [ProcurementRegistryController::class, 'storeBudget']);
         Route::post('/budgets/{budget}/decision', [ProcurementRegistryController::class, 'approveBudget']);

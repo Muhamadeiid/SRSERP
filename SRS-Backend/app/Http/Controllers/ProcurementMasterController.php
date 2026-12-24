@@ -1,0 +1,304 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\IgiItem;
+use App\Models\IncomingGoodsInspection;
+use App\Models\Prf;
+use App\Models\ProcurementBudgetPlan;
+use App\Models\ProcurementMasterLegacyRow;
+use App\Models\ProcurementQuotation;
+use App\Models\ProcurementQuotationItem;
+use App\Models\ProcurementRejectedGood;
+use App\Models\PurchaseOrderItem;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+
+/**
+ * SRS-PRC-P01-F09 Master List PR PO Control Sheet.
+ *
+ * One row per PRF item, keyed by the column letters of the Excel sheet. Only the
+ * input columns are sent; the calculated columns (J, Z, AD-AH, AJ-AS) are worked
+ * out by the page and written as the same formulas in the Excel export.
+ * Rows from the pre-system Excel are imported once and come first.
+ */
+class ProcurementMasterController extends Controller
+{
+    /** Input columns of the sheet (everything that is not a formula). */
+    public const INPUT_COLUMNS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AI'];
+
+    /** PRFs that reached procurement. Pending, rejected and rescheduled ones are not in the sheet. */
+    private const STATUSES = ['approved', 'completed', 'closed', 'cancelled'];
+
+    private function canRead(): bool
+    {
+        $user = auth()->user();
+        return $user && ($user->isAdmin() || in_array($user->role, ['depot_manager', 'procurement', 'purchasing'], true));
+    }
+
+    private function canEdit(): bool
+    {
+        $user = auth()->user();
+        return $user && ($user->isAdmin() || in_array($user->role, ['procurement', 'purchasing'], true));
+    }
+
+    public function index(): JsonResponse
+    {
+        if (! $this->canRead()) {
+            return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
+        }
+
+        $legacy = ProcurementMasterLegacyRow::orderBy('row_no')->get()
+            ->map(fn ($r) => ['source' => 'legacy', 'id' => "L{$r->id}", 'prf_id' => null, 'data' => $r->data])->all();
+        $next = (int) collect($legacy)->max(fn ($r) => (int) ($r['data']['A'] ?? 0));
+
+        // A PRF already in the old Excel stays as it was there (no double counting).
+        $legacyPrfs = collect($legacy)->pluck('data.E')->filter()->map(fn ($n) => mb_strtoupper(trim($n)))->flip();
+        $rows = [];
+        foreach ($this->systemRows() as $row) {
+            if (isset($legacyPrfs[mb_strtoupper((string) $row['data']['E'])])) {
+                continue;
+            }
+            $row['data']['A'] = ++$next;
+            $rows[] = $row;
+        }
+
+        return response()->json(['success' => true, 'data' => [
+            'rows' => array_merge($legacy, $rows),
+            'legacy_count' => count($legacy),
+            'budget' => $this->budgetRows(),
+            'can_edit' => $this->canEdit(),
+            'can_import' => auth()->user()->isAdmin(),
+        ]]);
+    }
+
+    /** @return array<int, array> */
+    private function systemRows(): array
+    {
+        $prfs = Prf::with(['requester:id,name,department', 'items', 'approvals' => fn ($q) => $q->where('action', 'approve')->select('id', 'prf_id', 'action', 'acted_at')])
+            ->whereIn('status', self::STATUSES)
+            ->get()
+            ->sortBy(fn ($p) => [$this->prfSeq($p->prf_number), $p->id])
+            ->values();
+        if ($prfs->isEmpty()) {
+            return [];
+        }
+
+        $prfItemIds = $prfs->flatMap(fn ($p) => $p->items->pluck('id'))->all();
+
+        // Active PO lines per PRF item (a cancelled PO frees the item again).
+        $poItems = PurchaseOrderItem::with(['po:id,po_number,date,status,created_by,selected_quotation_id,prf_id,vendor', 'po.creator:id,name'])
+            ->whereIn('prf_item_id', $prfItemIds)
+            ->whereHas('po', fn ($q) => $q->where('status', '!=', 'cancelled'))
+            ->orderBy('id')
+            ->get()
+            ->groupBy('prf_item_id');
+
+        // Item-level quotations, then the selected whole-PRF quotation as a fallback.
+        $quoteItems = ProcurementQuotationItem::whereIn('prf_item_id', $prfItemIds)->orderBy('id')->get()->keyBy('prf_item_id');
+        $quoteIds = $quoteItems->pluck('quotation_id')
+            ->merge($poItems->flatten()->pluck('po.selected_quotation_id'))->filter()->unique()->all();
+        $quotes = ProcurementQuotation::with('supplier')->whereIn('id', $quoteIds)->get()->keyBy('id');
+        $selectedByPrf = ProcurementQuotation::with('supplier')->whereIn('prf_id', $prfs->pluck('id'))
+            ->where('selected', true)->get()->keyBy('prf_id');
+
+        // IGI lines per PO line, from IGIs that were not rejected.
+        $poItemIds = $poItems->flatten()->pluck('id')->all();
+        $igiItems = $poItemIds ? IgiItem::with('igi:id,igi_number,date,status')
+            ->whereIn('po_item_id', $poItemIds)
+            ->whereHas('igi', fn ($q) => $q->where('status', '!=', 'rejected'))
+            ->get()->groupBy('po_item_id') : collect();
+        $igiIds = $igiItems->flatten()->pluck('igi_id')->unique()->all();
+        $rejected = $igiIds ? ProcurementRejectedGood::whereIn('igi_id', $igiIds)->get()
+            ->groupBy(fn ($r) => $r->igi_id . '|' . mb_strtolower(trim($r->item_description))) : collect();
+
+        $rows = [];
+        foreach ($prfs as $prf) {
+            $cancelled = $prf->status === 'cancelled';
+            foreach ($prf->items->sortBy('sn') as $item) {
+                $poLine = optional($poItems->get($item->id))->first();
+                $po = $poLine?->po;
+                $qItem = $quoteItems->get($item->id);
+                $quote = ($qItem ? $quotes->get($qItem->quotation_id) : null)
+                    ?? ($po?->selected_quotation_id ? $quotes->get($po->selected_quotation_id) : null)
+                    ?? $selectedByPrf->get($prf->id);
+                $supplier = $quote?->supplier;
+
+                $lines = $poLine ? $igiItems->get($poLine->id, collect()) : collect();
+                $received = (float) $lines->sum('qty_received');
+                $rejectedQty = (float) $lines->sum(fn ($l) => $rejected->get($l->igi_id . '|' . mb_strtolower(trim((string) $l->description)), collect())->sum('quantity_affected'));
+                $accepted = max(0, $received - $rejectedQty);
+                $igis = $lines->pluck('igi')->filter()->unique('id')->sortBy('id');
+                $lastIgi = $igis->last();
+                $origin = $supplier?->origin;
+
+                $rows[] = [
+                    'source' => 'system',
+                    'id' => "S{$item->id}",
+                    'prf_id' => $prf->id,
+                    'po_id' => $po?->id,
+                    'data' => [
+                        'B' => $item->description,
+                        'C' => implode(', ', (array) $prf->material_category),
+                        'D' => $prf->requester?->name,
+                        'E' => preg_replace('/-VOID.*$/', '', (string) $prf->prf_number),
+                        'F' => $this->date($prf->date),
+                        'G' => $this->date($item->required_by_date),
+                        // Not filled on older quotations: the day the PRF was approved and reached Procurement.
+                        'H' => $this->date($quote?->requested_date ?? ($quote ? $prf->approvals->max('acted_at') : null)),
+                        'I' => $this->date($quote?->received_date),
+                        'K' => $supplier?->company_name ?? $po?->vendor,
+                        'L' => $origin ?: ($supplier ? 'Egypt' : null),
+                        'M' => $supplier ? ($this->isLocal($origin) ? 'Local' : 'Foreign') : null,
+                        'N' => $po?->po_number,
+                        'O' => $this->date($po?->date),
+                        'P' => $prf->department ?: $this->departmentOf($prf->requester?->department),
+                        'Q' => (float) $item->quantity,
+                        'R' => $item->unit,
+                        'S' => $poLine?->unit_price ?? $qItem?->unit_price,
+                        'T' => 'EGP',
+                        'U' => $quote?->minimum_order_quantity !== null ? (float) $quote->minimum_order_quantity : null,
+                        'V' => $this->leadWeeks($quote),
+                        'W' => $po?->creator?->name,
+                        'X' => $igis->pluck('igi_number')->implode(', ') ?: null,
+                        'Y' => $this->date($lastIgi?->date),
+                        'AA' => $cancelled ? null : $accepted,
+                        'AB' => $cancelled || $rejectedQty == 0.0 ? null : $rejectedQty,
+                        'AC' => $cancelled ? null : max(0, (float) $item->quantity - $accepted),
+                        'AI' => $poLine?->remark,
+                        'AS' => $supplier?->status ? ucwords(str_replace('_', ' ', $supplier->status)) : null,
+                    ],
+                ];
+            }
+        }
+        return $rows;
+    }
+
+    private function budgetRows(): array
+    {
+        $rows = [];
+        foreach (ProcurementBudgetPlan::orderBy('year')->orderBy('month')->get() as $plan) {
+            foreach ((array) $plan->items as $it) {
+                $rows[] = [
+                    'date' => sprintf('%04d-%02d-01', $plan->year, $plan->month),
+                    'description' => $it['description'] ?? null,
+                    'category' => $it['category'] ?? null,
+                    'delivery_term' => $it['delivery_term'] ?? null,
+                    'stock' => $it['stock'] ?? null,
+                    'average_usage' => $it['average_usage'] ?? null,
+                    'unit_price' => $it['unit_price'] ?? null,
+                    'quantity' => $it['quantity'] ?? null,
+                    'unit' => $it['unit'] ?? null,
+                    'tracking' => sprintf('BUD-%04d-%02d', $plan->year, $plan->month),
+                ];
+            }
+        }
+        return $rows;
+    }
+
+    /** One-time import of the pre-system Excel rows (replaces any earlier import). */
+    public function import(Request $request): JsonResponse
+    {
+        if (! auth()->user()?->isAdmin()) {
+            return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
+        }
+        $v = Validator::make($request->all(), [
+            'rows' => 'required|array|min:1|max:20000',
+            'rows.*' => 'array',
+        ]);
+        if ($v->fails()) {
+            return response()->json(['success' => false, 'errors' => $v->errors()], 422);
+        }
+
+        $clean = [];
+        foreach ($request->input('rows') as $i => $row) {
+            $data = [];
+            foreach (self::INPUT_COLUMNS as $col) {
+                $value = $row[$col] ?? null;
+                if (is_string($value)) {
+                    $value = trim($value) === '' ? null : mb_substr(trim($value), 0, 1000);
+                } elseif (! is_null($value) && ! is_int($value) && ! is_float($value)) {
+                    $value = null;
+                }
+                $data[$col] = $value;
+            }
+            if (($data['B'] ?? null) === null && ($data['E'] ?? null) === null) {
+                continue; // empty line
+            }
+            $clean[] = ['row_no' => $i + 1, 'data' => json_encode($data, JSON_UNESCAPED_UNICODE), 'created_at' => now(), 'updated_at' => now()];
+        }
+
+        DB::transaction(function () use ($clean) {
+            ProcurementMasterLegacyRow::query()->delete();
+            foreach (array_chunk($clean, 500) as $chunk) {
+                ProcurementMasterLegacyRow::insert($chunk);
+            }
+        });
+
+        return response()->json(['success' => true, 'data' => ['imported' => count($clean)]]);
+    }
+
+    /** Department of a PRF: defaults to the requester's, editable by Procurement. */
+    public function updateDepartment(Request $request, Prf $prf): JsonResponse
+    {
+        if (! $this->canEdit()) {
+            return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
+        }
+        $data = $request->validate(['department' => 'nullable|string|max:64']);
+        $prf->update(['department' => $data['department'] !== null && trim($data['department']) !== '' ? trim($data['department']) : null]);
+
+        return response()->json(['success' => true, 'data' => ['id' => $prf->id, 'department' => $prf->department]]);
+    }
+
+    /** Expected lead time in weeks: the quotation's lead time, else its delivery text ("2 weeks", "10 days"). */
+    private function leadWeeks(?ProcurementQuotation $quote): ?float
+    {
+        if (! $quote) {
+            return null;
+        }
+        if ($quote->lead_time_days) {
+            return round($quote->lead_time_days / 7, 1);
+        }
+        if (preg_match('/(\d+(?:\.\d+)?)\s*(week|wk|day|month|أسبوع|اسبوع|يوم|شهر)/iu', (string) $quote->delivery_time, $m)) {
+            $n = (float) $m[1];
+            $unit = mb_strtolower($m[2]);
+            $weeks = str_starts_with($unit, 'day') || $unit === 'يوم' ? $n / 7 : (str_starts_with($unit, 'month') || $unit === 'شهر' ? $n * 4.3 : $n);
+            return round($weeks, 1);
+        }
+        return null;
+    }
+
+    private function prfSeq(?string $number): int
+    {
+        return preg_match('/(\d+)(?:-VOID.*)?$/', (string) $number, $m) ? (int) $m[1] : PHP_INT_MAX;
+    }
+
+    private function date($value): ?string
+    {
+        return $value ? \Illuminate\Support\Carbon::parse($value)->toDateString() : null;
+    }
+
+    private function isLocal(?string $origin): bool
+    {
+        $o = mb_strtolower(trim((string) $origin));
+        return $o === '' || in_array($o, ['egypt', 'eg', 'local', 'مصر'], true);
+    }
+
+    /** Maps a user department to the sheet's department codes (PM, CM, HM, QC, EHS, HR, INV...). */
+    private function departmentOf(?string $department): ?string
+    {
+        $d = mb_strtolower(trim((string) $department));
+        $map = [
+            'pm' => 'PM', 'cm' => 'CM', 'hm' => 'HM', 'qc' => 'QC', 'quality' => 'QC', 'ehs' => 'EHS',
+            'hr' => 'HR', 'human_resources' => 'HR', 'inventory' => 'INV', 'store' => 'INV', 'it' => 'IT',
+            'procurement' => 'PRC', 'admin' => 'ADM', 'control' => 'Material control', 'material_control' => 'Material control',
+            'warranty' => 'WAR', 'welding' => 'WLD', 'maintenance' => 'Maintenance',
+        ];
+        if ($d === '' || $d === 'all') {
+            return null;
+        }
+        return $map[$d] ?? ucwords(str_replace('_', ' ', $d));
+    }
+}

@@ -32,7 +32,7 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
     setErr('')
     setForm({
       supplier_id: '', supplier_address: '', supplier_phone: '', reference: '',
-      received_date: today(), delivery_time: '', expiry_date: '', notes: '',
+      requested_date: '', received_date: today(), delivery_time: '', lead_time_weeks: '', minimum_order_quantity: '', expiry_date: '', notes: '',
       rows: openItems.map(it => ({ prf_item_id: it.id, description: it.description, qty: Number(it.quantity), unit: it.unit, unit_price: '', include: true })),
     })
   }
@@ -62,8 +62,12 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
         supplier_address: form.supplier_address || null,
         supplier_phone: form.supplier_phone || null,
         reference: form.reference || null,
+        requested_date: form.requested_date || null,
         received_date: form.received_date,
         delivery_time: form.delivery_time || null,
+        // Master List F09 columns: Expected Lead Time (Week) and MOQ.
+        lead_time_days: form.lead_time_weeks === '' ? null : Math.round(Number(form.lead_time_weeks) * 7),
+        minimum_order_quantity: form.minimum_order_quantity === '' ? null : Number(form.minimum_order_quantity),
         expiry_date: form.expiry_date || null,
         notes: form.notes || null,
         items: included.map(r => ({ prf_item_id: r.prf_item_id, unit_price: Number(r.unit_price) })),
@@ -218,11 +222,20 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
               <label><span className={LABEL}>Phone</span>
                 <input value={form.supplier_phone} onChange={e => setForm({ ...form, supplier_phone: e.target.value })} className={INPUT} />
               </label>
+              <label><span className={LABEL}>Quotation Requested On</span>
+                <input type="date" max={form.received_date} value={form.requested_date} onChange={e => setForm({ ...form, requested_date: e.target.value })} className={INPUT} />
+              </label>
               <label><span className={LABEL}>Quotation Date</span>
                 <input required type="date" value={form.received_date} onChange={e => setForm({ ...form, received_date: e.target.value })} className={INPUT} />
               </label>
               <label><span className={LABEL}>Delivery Time</span>
                 <input value={form.delivery_time} placeholder="e.g. 2 weeks" onChange={e => setForm({ ...form, delivery_time: e.target.value })} className={INPUT} />
+              </label>
+              <label><span className={LABEL}>Lead Time (weeks)</span>
+                <input type="number" min="0" step="0.5" value={form.lead_time_weeks} onChange={e => setForm({ ...form, lead_time_weeks: e.target.value })} className={INPUT} />
+              </label>
+              <label><span className={LABEL}>MOQ (optional)</span>
+                <input type="number" min="0" step="any" value={form.minimum_order_quantity} onChange={e => setForm({ ...form, minimum_order_quantity: e.target.value })} className={INPUT} />
               </label>
               <label><span className={LABEL}>Quotation Expiry</span>
                 <input type="date" min={form.received_date} value={form.expiry_date} onChange={e => setForm({ ...form, expiry_date: e.target.value })} className={INPUT} />

@@ -127,9 +127,11 @@ class IgiController extends Controller
             return response()->json(['success' => false, 'message' => 'IGI can only be created for a received PO'], 422);
         }
 
-        // One IGI per PO
-        if (IncomingGoodsInspection::where('po_id', $po->id)->exists()) {
-            return response()->json(['success' => false, 'message' => 'An IGI already exists for this PO'], 422);
+        // A PO can arrive in several deliveries: one IGI per delivery, as long as
+        // each item stays within the quantity still not received.
+        $po = PurchaseOrder::whereKey($po->id)->lockForUpdate()->first();
+        if ($error = $this->quantityError($po, $data['items'])) {
+            return response()->json(['success' => false, 'message' => $error], 422);
         }
 
         return DB::transaction(function () use ($data, $user, $po) {
@@ -175,6 +177,30 @@ class IgiController extends Controller
 
             return response()->json(['success' => true, 'data' => $igi], 201);
         });
+    }
+
+    /** Rejects quantities above what is still due on the PO, or an IGI that receives nothing. */
+    private function quantityError(PurchaseOrder $po, array $items, ?int $exceptIgiId = null): ?string
+    {
+        $remaining = $po->remainingQtyByItem($exceptIgiId);
+        if ($remaining && array_sum($remaining) <= 0) {
+            return 'Every item of this PO has already been received';
+        }
+        $asked = [];
+        foreach ($items as $row) {
+            if (! empty($row['po_item_id'])) {
+                $asked[$row['po_item_id']] = ($asked[$row['po_item_id']] ?? 0) + (float) ($row['qty_received'] ?? 0);
+            }
+        }
+        foreach ($asked as $itemId => $qty) {
+            if (! array_key_exists($itemId, $remaining)) {
+                return 'An item does not belong to this PO';
+            }
+            if ($qty > $remaining[$itemId] + 0.0001) {
+                return "Received quantity is more than the {$remaining[$itemId]} still due for an item";
+            }
+        }
+        return null;
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -233,6 +259,10 @@ class IgiController extends Controller
             if (!$onlyLabelConfirmation) {
                 return response()->json(['message' => 'IGI contents are locked after submission'], 422);
             }
+        }
+
+        if (! empty($data['items']) && $igi->po && ($error = $this->quantityError($igi->po, $data['items'], $igi->id))) {
+            return response()->json(['success' => false, 'message' => $error], 422);
         }
 
         return DB::transaction(function () use ($igi, $data) {

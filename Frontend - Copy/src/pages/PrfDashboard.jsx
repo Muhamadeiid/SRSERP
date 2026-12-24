@@ -119,11 +119,13 @@ export default function PrfDashboard() {
 
   // PO stats
   const posInTransit = useMemo(() => pos.filter(p => p.status === 'draft' || p.status === 'issued'), [pos])
-  const posNeedIgi = useMemo(() => pos.filter(p => p.status === 'received' && !p.igi), [pos])
-  const posDone = useMemo(() => pos.filter(p => p.status === 'received' && !!p.igi), [pos])
+  // Several deliveries per PO: a PO needs an IGI until every item is received.
+  const stillDue = p => !p.igi || Number(p.remaining_qty ?? 0) > 0
+  const posNeedIgi = useMemo(() => pos.filter(p => p.status === 'received' && stillDue(p)), [pos])
+  const posDone = useMemo(() => pos.filter(p => p.status === 'received' && !stillDue(p)), [pos])
 
   const approvedSuppliers = useMemo(() => suppliers.filter(s => s.status === 'approved' || s.approved_at).length, [suppliers])
-  const activeOrders = useMemo(() => pos.filter(p => ['draft', 'issued', 'received'].includes(p.status) && !p.igi).length, [pos])
+  const activeOrders = useMemo(() => pos.filter(p => ['draft', 'issued', 'received'].includes(p.status) && stillDue(p)).length, [pos])
   const completedRate = prfs.length ? Math.round((statValues.approved / prfs.length) * 100) : 0
   const monthBuckets = useMemo(() => Array.from({ length: 6 }, (_, index) => {
     const date = new Date()

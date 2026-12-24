@@ -98,11 +98,15 @@ export default function IgiNewPage() {
       if (p) {
         setSupplierName(p.vendor ?? '')
         // Pre-fill items from PO items
-        if (p.items?.length) {
-          setItems(p.items.map((it, i) => ({
+        // Only what is still due: earlier deliveries already have their own IGI.
+        const due = (p.items ?? [])
+          .map(it => ({ it, left: Math.max(0, Number(it.qty ?? 0) - Number(it.received_qty ?? 0)) }))
+          .filter(({ it, left }) => left > 0 || it.received_qty === undefined)
+        if (due.length) {
+          setItems(due.map(({ it, left }, i) => ({
             ...emptyItem(i + 1),
             description: it.item_description ?? '',
-            qty_received: it.qty ?? '',
+            qty_received: it.received_qty === undefined ? (it.qty ?? '') : left,
             unit: it.unit ?? '',
             po_item_id: it.id,
           })))

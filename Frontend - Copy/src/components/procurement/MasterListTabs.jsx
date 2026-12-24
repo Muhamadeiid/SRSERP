@@ -1,11 +1,12 @@
 import { NavLink } from 'react-router-dom'
-import { ClipboardCheck, FileSpreadsheet, ShoppingCart } from 'lucide-react'
+import { ClipboardCheck, FileSpreadsheet, ShoppingCart, Table2 } from 'lucide-react'
 
-// Switches between the PRF, PO and IGI master lists.
+// Switches between the PRF, PO and IGI master lists and the F09 control sheet.
 const LISTS = [
   { to: '/procurement/master',     label: 'PRF', icon: FileSpreadsheet, end: true },
   { to: '/procurement/master/po',  label: 'PO',  icon: ShoppingCart },
   { to: '/procurement/master/igi', label: 'IGI', icon: ClipboardCheck },
+  { to: '/procurement/master/control', label: 'Control Sheet', icon: Table2 },
 ]
 
 export default function MasterListTabs() {

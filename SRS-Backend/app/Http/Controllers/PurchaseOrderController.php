@@ -43,9 +43,10 @@ class PurchaseOrderController extends Controller
 
         // ?list=1 (master list): what a table row needs, no signatures.
         $relations = $request->boolean('list')
-            ? ['prf:id,prf_number,requested_by', 'prf.requester:id,name', 'creator:id,name', 'items:id,po_id,total',
-               'igi:id,igi_number,status,approval_status,po_id,date', 'selectedQuotation:id,supplier_id', 'selectedQuotation.supplier:id,company_name']
-            : ['prf:id,prf_number', 'creator:id,name', 'items', 'igi:id,igi_number,status,po_id', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier'];
+            ? ['prf:id,prf_number,requested_by', 'prf.requester:id,name', 'creator:id,name', 'items:id,po_id,qty,total',
+               'igi:id,igi_number,status,approval_status,po_id,date', 'igis:id,igi_number,status,approval_status,po_id,date',
+               'selectedQuotation:id,supplier_id', 'selectedQuotation.supplier:id,company_name']
+            : ['prf:id,prf_number', 'creator:id,name', 'items', 'igi:id,igi_number,status,po_id', 'igis:id,igi_number,status,po_id,date', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier'];
         $query = PurchaseOrder::with($relations)->orderByDesc('created_at');
 
         if ($request->filled('prf_id')) {
@@ -55,7 +56,35 @@ class PurchaseOrderController extends Controller
             $query->where('status', $request->status);
         }
 
-        return response()->json(['success' => true, 'data' => $query->get()]);
+        $pos = $query->get();
+        $this->attachReceived($pos);
+
+        return response()->json(['success' => true, 'data' => $pos]);
+    }
+
+    /**
+     * Adds received_qty to every item and remaining_qty to every PO, from all
+     * non-rejected IGIs (a PO can be received over several deliveries).
+     */
+    private function attachReceived($pos): void
+    {
+        $itemIds = $pos->flatMap(fn ($po) => $po->items->pluck('id'))->all();
+        $received = $itemIds ? \App\Models\IgiItem::query()
+            ->join('incoming_goods_inspections as g', 'g.id', '=', 'igi_items.igi_id')
+            ->where('g.status', '!=', 'rejected')
+            ->whereIn('igi_items.po_item_id', $itemIds)
+            ->groupBy('igi_items.po_item_id')
+            ->selectRaw('igi_items.po_item_id, SUM(COALESCE(igi_items.qty_received, 0)) as qty')
+            ->pluck('qty', 'po_item_id') : collect();
+        foreach ($pos as $po) {
+            $remaining = 0.0;
+            foreach ($po->items as $item) {
+                $got = (float) ($received[$item->id] ?? 0);
+                $item->setAttribute('received_qty', $got);
+                $remaining += max(0, (float) $item->qty - $got);
+            }
+            $po->setAttribute('remaining_qty', round($remaining, 3));
+        }
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -67,7 +96,8 @@ class PurchaseOrderController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $po->load(['prf.requester:id,name,e_signature', 'creator:id,name,e_signature', 'items', 'igi:id,igi_number,status', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier']);
+        $po->load(['prf.requester:id,name,e_signature', 'creator:id,name,e_signature', 'items', 'igi:id,igi_number,status,po_id', 'igis:id,igi_number,status,approval_status,po_id,date', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier']);
+        $this->attachReceived(collect([$po]));
 
         return response()->json(['success' => true, 'data' => $po]);
     }

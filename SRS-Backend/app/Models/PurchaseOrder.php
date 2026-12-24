@@ -66,9 +66,44 @@ class PurchaseOrder extends Model
         return $this->hasMany(PurchaseOrderItem::class, 'po_id')->orderBy('no');
     }
 
+    // A PO can be delivered in parts: one IGI per delivery. igi() is the latest one.
+    public function igis()
+    {
+        return $this->hasMany(IncomingGoodsInspection::class, 'po_id')->orderBy('id');
+    }
+
     public function igi()
     {
-        return $this->hasOne(IncomingGoodsInspection::class, 'po_id');
+        return $this->hasOne(IncomingGoodsInspection::class, 'po_id')->orderByDesc('id');
+    }
+
+    /**
+     * Quantity already received per PO item, from every IGI of this PO that
+     * was not rejected (optionally leaving one IGI out, e.g. the one being edited).
+     *
+     * @return array<int, float> po_item_id => qty
+     */
+    public function receivedQtyByItem(?int $exceptIgiId = null): array
+    {
+        return IgiItem::query()
+            ->join('incoming_goods_inspections as g', 'g.id', '=', 'igi_items.igi_id')
+            ->where('g.po_id', $this->id)
+            ->where('g.status', '!=', 'rejected')
+            ->when($exceptIgiId, fn ($q) => $q->where('g.id', '!=', $exceptIgiId))
+            ->whereNotNull('igi_items.po_item_id')
+            ->groupBy('igi_items.po_item_id')
+            ->selectRaw('igi_items.po_item_id, SUM(COALESCE(igi_items.qty_received, 0)) as qty')
+            ->pluck('qty', 'po_item_id')
+            ->map(fn ($q) => (float) $q)
+            ->all();
+    }
+
+    /** Remaining quantity per PO item (never below zero). */
+    public function remainingQtyByItem(?int $exceptIgiId = null): array
+    {
+        $received = $this->receivedQtyByItem($exceptIgiId);
+        $items = $this->relationLoaded('items') ? $this->items : $this->items()->get();
+        return $items->mapWithKeys(fn ($it) => [$it->id => max(0, (float) $it->qty - ($received[$it->id] ?? 0))])->all();
     }
 
     public function approvals()

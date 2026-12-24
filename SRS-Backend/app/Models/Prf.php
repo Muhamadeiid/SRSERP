@@ -21,6 +21,7 @@ class Prf extends Model
         'requester_phone',
         'requester_email',
         'material_category',
+        'department',
         'notes',
         'notes_image',
         'notes_images',
