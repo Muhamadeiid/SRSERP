@@ -1,336 +1,270 @@
 import { saveAs } from 'file-saver'
 import { poApprovalCycle } from './poApprovalCycle'
 
-const HEADER_GREY = 'FFD9D9D9'
-const LIGHT_GREY  = 'FFF2F2F2'
-const WHITE       = 'FFFFFFFF'
+// Purchase Order in the exact layout of the standard form SRS-PRC-P01-F07 Rev.02
+// (sheet "SE", columns A-K, landscape A4 on one page). Rows 1-16 are fixed;
+// every extra item row pushes the rows below it down by one.
 
-const BORDER_MED = { style: 'medium', color: { argb: 'FF000000' } }
-const BORDER_THIN = { style: 'thin',  color: { argb: 'FF000000' } }
-const ALL_MED  = { top: BORDER_MED,  bottom: BORDER_MED,  left: BORDER_MED,  right: BORDER_MED  }
-const ALL_THIN = { top: BORDER_THIN, bottom: BORDER_THIN, left: BORDER_THIN, right: BORDER_THIN }
+const FONT = 'Malgun Gothic'
+const GREY = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9D9D9' } }
+const WHITE = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } }
+const THIN = { style: 'thin', color: { argb: 'FF000000' } }
+const THICK = { style: 'thick', color: { argb: 'FF000000' } }
+const EGP = '_([$EGP] * #,##0.00_);_([$EGP] * (#,##0.00);_([$EGP] * "-"??_);_(@_)'
+const DATE = '[$-409]d-mmm-yyyy;@'
 
-const center  = { horizontal: 'center',  vertical: 'middle', wrapText: true }
-const left    = { horizontal: 'left',    vertical: 'middle', wrapText: true }
-const right   = { horizontal: 'right',   vertical: 'middle', wrapText: true }
+// Column widths (characters) and fixed row heights (points) of the standard.
+const WIDTHS = [4.57, 55.14, 8.29, 38.43, 17.43, 12.57, 20.86, 24, 46.57, 7.43, 8.14]
+const TOP_HEIGHTS = [13.25, 13.25, 11.5, 16.5, 17.25, 17.25, 17.25, 17.25, 17.25, 17.25, 17.25, 17.25, 17.25, 17.25, 17.25]
+// Rows 17-30 of the standard (after the first item row).
+const LOW_HEIGHTS = [17.25, 17.25, 17.25, 19.25, 34.25, 17.25, 17.25, 25.25, 18.5, 0, 17.25, 42, 17.25, 17.25]
 
-const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } })
+const FOOTER = '&L&"-,Bold"&12Document No: SRS-PRC-P01-F07 | Rev.: 02  | Rev. Date 04/05/2025&R&"-,Bold"&12 |     Page &P of &N'
 
-const boldFont   = (size = 11) => ({ name: 'Calibri', bold: true,  size })
-const normalFont = (size = 10) => ({ name: 'Calibri', bold: false, size })
+const COL = 'ABCDEFGHIJK'
+const at = (c, r) => `${COL[c - 1]}${r}`
+const pxWidth = chars => Math.round(chars * 7 + 5)
+const num = v => (v === null || v === undefined || v === '' ? null : Number(v))
 
-const fmt = (n) => (n == null || n === '' ? '' : Number(n).toLocaleString('en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
-const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
-
-function applyBorder(ws, startRow, startCol, endRow, endCol) {
-  for (let r = startRow; r <= endRow; r++) {
-    for (let c = startCol; c <= endCol; c++) {
-      const cell = ws.getCell(r, c)
-      const top    = r === startRow ? BORDER_MED  : BORDER_THIN
-      const bottom = r === endRow   ? BORDER_MED  : BORDER_THIN
-      const left_  = c === startCol ? BORDER_MED  : BORDER_THIN
-      const right_ = c === endCol   ? BORDER_MED  : BORDER_THIN
-      cell.border = { top, bottom, left: left_, right: right_ }
-    }
-  }
+function dataUriImage(value) {
+  if (!value || typeof value !== 'string' || !value.startsWith('data:image/')) return null
+  const ext = value.slice(11, value.indexOf(';')).replace('jpg', 'jpeg')
+  if (!['png', 'jpeg', 'gif'].includes(ext)) return null
+  return { base64: value, extension: ext }
 }
 
-// col indices: A=1 … I=9
-// Columns: NO(1) | Description(2) | Stock(3) | AvgCon(4) | QTY(5) | Unit(6) | UnitPrice(7) | Total(8) | Remark(9)
-const COLS = [4, 22, 8, 9, 7, 6, 10, 10, 12]  // widths in chars
+async function logoImage() {
+  try {
+    const res = await fetch('/logo.png')
+    if (!res.ok) return null
+    return { buffer: await res.arrayBuffer(), extension: 'png' }
+  } catch { return null }
+}
+
+const shortDate = d => {
+  if (!d) return ''
+  const x = new Date(d)
+  return `${x.getDate()}/${x.getMonth() + 1}/${x.getFullYear()}`
+}
+
+// "PRF-EG1-2026-0254" -> "PRF (254)", as the standard writes it.
+const prfLabel = number => {
+  const clean = String(number || '').replace(/-VOID.*$/, '')
+  const seq = clean.match(/(\d+)$/)
+  return seq ? `PRF (${Number(seq[1])})` : clean
+}
 
 export async function generatePO_Excel(po) {
   const cycle = poApprovalCycle(po)
   const ExcelJS = (await import('exceljs')).default
-  const wb  = new ExcelJS.Workbook()
+  const wb = new ExcelJS.Workbook()
   wb.creator = 'Rotem SRS'
 
-  const ws = wb.addWorksheet('Purchase Order', {
+  const ws = wb.addWorksheet('SE', {
+    views: [{ showGridLines: true }],
     pageSetup: {
-      paperSize: 9,            // A4
-      orientation: 'landscape',
-      fitToPage: true,
-      fitToWidth: 1,
-      fitToHeight: 0,
-      margins: { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5, header: 0, footer: 0 },
+      paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1,
+      margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 1.574, header: 0.3, footer: 0.8 },
     },
+    headerFooter: { oddFooter: FOOTER },
+  })
+  ws.properties.defaultRowHeight = 17.25
+  // Excel shows a stored width 0.71 smaller (cell padding), so store width + 0.71.
+  WIDTHS.forEach((w, i) => { ws.getColumn(i + 1).width = w + 0.71 })
+
+  const items = po.items?.length ? po.items : [{}]
+  const d = items.length - 1            // shift for rows below the first item
+  const R = n => n + d                  // standard row number -> actual row
+
+  TOP_HEIGHTS.forEach((h, i) => { ws.getRow(i + 1).height = h })
+  LOW_HEIGHTS.forEach((h, i) => {
+    const row = ws.getRow(R(17 + i))
+    row.height = h
+    if (h === 0) row.hidden = true
   })
 
-  // Column widths
-  ws.columns = COLS.map(w => ({ width: w }))
+  const cell = (ref, { value, font = {}, fill, align, numFmt } = {}) => {
+    const c = ws.getCell(ref)
+    if (value !== undefined) c.value = value
+    c.font = { name: FONT, size: 12, ...font }
+    if (fill) c.fill = fill
+    c.alignment = { vertical: 'middle', ...align }
+    if (numFmt) c.numFmt = numFmt
+    return c
+  }
+  // Sets edges on every cell of a range (outer edges only for a box).
+  const edges = (from, to, sides) => {
+    const a = ws.getCell(from), b = ws.getCell(to || from)
+    for (let r = a.row; r <= b.row; r++) {
+      for (let c = a.col; c <= b.col; c++) {
+        const target = ws.getCell(r, c)
+        const border = { ...(target.border || {}) }
+        if (sides.top && r === a.row) border.top = sides.top
+        if (sides.bottom && r === b.row) border.bottom = sides.bottom
+        if (sides.left && c === a.col) border.left = sides.left
+        if (sides.right && c === b.col) border.right = sides.right
+        target.border = border
+      }
+    }
+  }
+  const box = (from, to) => edges(from, to, { top: THIN, bottom: THIN, left: THIN, right: THIN })
+  const merged = (from, to, opts) => { ws.mergeCells(`${from}:${to}`); const c = cell(from, opts); box(from, to); return c }
+  const center = { horizontal: 'center', vertical: 'middle' }
 
-  const items     = po.items ?? []
-  const subtotal  = items.reduce((s, it) => s + (it.total ?? 0), 0)
-  const withholding = po.withholding_tax ?? 0
-  const grandTotal = subtotal + (po.tax ?? 0) + (po.withholding_tax_additive ? withholding : -withholding)
+  // ── Title (rows 1-3) ──────────────────────────────────────────────────────
+  ws.mergeCells('A1:A3'); ws.mergeCells('B1:H3'); ws.mergeCells('I1:J3')
+  cell('A1', { font: { name: 'Arial', size: 10 }, align: { ...center, wrapText: true } })
+  cell('B1', { value: cycle.isDraft ? 'Purchase Order - DRAFT' : 'Purchase Order ', font: { name: 'Calibri', size: 16, bold: true }, align: { ...center, wrapText: true } })
+  cell('I1', { value: 'طلب شراء', font: { name: 'Calibri', size: 16, bold: true }, align: { horizontal: 'right', vertical: 'middle', wrapText: true, readingOrder: 'rtl' } })
+  edges('A1', 'A3', { right: THICK })
+  edges('B1', 'B3', { left: THICK })
+  edges('A3', 'J3', { bottom: THICK })
+  edges('A4', 'J4', { top: THICK })
 
-  let row = 1
-
-  // ── Row 1: Title ──────────────────────────────────────────────────────────
-  ws.mergeCells(row, 1, row, 2)   // Logo / company name
-  ws.mergeCells(row, 3, row, 6)   // Title
-  ws.mergeCells(row, 7, row, 9)   // Arabic
-
-  const c11 = ws.getCell(row, 1)
-  c11.value = 'Rotem SRS'
-  c11.font      = boldFont(14)
-  c11.alignment = center
-  c11.fill      = fill(WHITE)
-  c11.border    = ALL_MED
-
-  const c13 = ws.getCell(row, 3)
-  c13.value = cycle.isDraft ? 'Purchase Order - DRAFT' : 'Purchase Order'
-  c13.font      = boldFont(18)
-  c13.alignment = center
-  c13.fill      = fill(WHITE)
-  c13.border    = ALL_MED
-
-  const c17 = ws.getCell(row, 7)
-  c17.value = 'طلب شراء'
-  c17.font      = boldFont(14)
-  c17.alignment = { ...center, readingOrder: 2 }
-  c17.fill      = fill(WHITE)
-  c17.border    = ALL_MED
-
-  ws.getRow(row).height = 36
-  row++
-
-  // ── Row 2: PO / Date / Category ──────────────────────────────────────────
-  ws.mergeCells(row, 1, row, 4)   // Address
-  ws.mergeCells(row, 5, row, 6)   // Labels col
-  ws.mergeCells(row, 7, row, 9)   // Values col — we'll do 3 sub-rows via manual approach
-
-  // Actually do 3 rows for this section
-  // row 2: Address | PO label | PO value
-  // row 3: (cont)  | Date label | Date value
-  // row 4: (cont)  | Category label | Category value
-  ws.unMergeCells(row, 1, row, 4)
-  ws.unMergeCells(row, 5, row, 6)
-  ws.unMergeCells(row, 7, row, 9)
-
-  // address block spans 3 rows
-  ws.mergeCells(row, 1, row + 2, 4)
-  const addr = ws.getCell(row, 1)
-  addr.value = 'Address:\nOffice 211, P5, Podium 1, CFC'
-  addr.font      = normalFont(10)
-  addr.alignment = { ...left, wrapText: true }
-  addr.fill      = fill(WHITE)
-
-  const infoLabels = ['PO', 'Date', 'CATEGORY']
-  const infoValues = [po.po_number ?? '', fmtDate(po.date), po.category ?? '']
-
-  for (let i = 0; i < 3; i++) {
-    ws.mergeCells(row + i, 5, row + i, 6)
-    ws.mergeCells(row + i, 7, row + i, 9)
-
-    const lbl = ws.getCell(row + i, 5)
-    lbl.value     = infoLabels[i]
-    lbl.font      = boldFont(10)
-    lbl.alignment = left
-    lbl.fill      = fill(LIGHT_GREY)
-
-    const val = ws.getCell(row + i, 7)
-    val.value     = infoValues[i]
-    val.font      = normalFont(10)
-    val.alignment = left
-    val.fill      = fill(WHITE)
-
-    ws.getRow(row + i).height = 18
+  const logo = await logoImage()
+  if (logo) {
+    const id = wb.addImage(logo)
+    // Standard: 115.75 x 33.1 pt, 37.4 pt from the left and 4.2 pt from the top
+    // (offsets measured in Excel against the standard file).
+    ws.addImage(id, { tl: { col: 1.23, row: 0.39 }, ext: { width: 154, height: 44 }, editAs: 'oneCell' })
   }
 
-  applyBorder(ws, row, 1, row + 2, 4)
-  applyBorder(ws, row, 5, row + 2, 6)
-  applyBorder(ws, row, 7, row + 2, 9)
-  row += 3
-
-  // ── Vendor / Ship To ─────────────────────────────────────────────────────
-  ws.mergeCells(row, 1, row, 4)
-  ws.mergeCells(row, 5, row, 9)
-
-  const vend = ws.getCell(row, 1)
-  vend.value = `Vendor :\n${po.vendor ?? ''}`
-  vend.font      = normalFont(10)
-  vend.alignment = { ...left, wrapText: true }
-  vend.fill      = fill(LIGHT_GREY)
-  vend.border    = ALL_MED
-
-  const ship = ws.getCell(row, 5)
-  ship.value = 'Ship To :  Rotem SRS\nShipping Address: 250 ST-Degla\nPhone no: 201060604163'
-  ship.font      = normalFont(10)
-  ship.alignment = { ...left, wrapText: true }
-  ship.fill      = fill(WHITE)
-  ship.border    = ALL_MED
-
-  ws.getRow(row).height = 42
-  row++
-
-  // ── Items Header ─────────────────────────────────────────────────────────
-  const itemHdrs = ['NO', 'Item Description', 'Stock', 'Average Con', 'QTY', 'Unit', 'Unit Price', 'Total', 'Remark']
-  const hRow = ws.getRow(row)
-  hRow.height = 22
-  itemHdrs.forEach((h, i) => {
-    const c = ws.getCell(row, i + 1)
-    c.value     = h
-    c.font      = boldFont(10)
-    c.alignment = center
-    c.fill      = fill(HEADER_GREY)
-    c.border    = ALL_THIN
+  // ── PO / Date / Category (rows 5-9) and address ─────────────────────────
+  edges('I5', 'J5', { bottom: THIN })
+  const info = [
+    ['PO', po.po_number ?? '', undefined],
+    ['Date', po.date ? new Date(po.date) : '', DATE],
+    ['CATEGORY', po.category ?? '', undefined],
+  ]
+  info.forEach(([label, value, numFmt], i) => {
+    const r = 6 + i
+    cell(`H${r}`, { value: label, align: { horizontal: 'left' } })
+    edges(`H${r}`, null, { right: THIN })
+    merged(`I${r}`, `J${r}`, { value, align: center, numFmt: numFmt || (i === 2 ? DATE : undefined), fill: i === 2 ? WHITE : undefined })
+    edges(`K${r}`, null, { left: THIN })
   })
-  row++
+  cell('A7', { value: 'Address: Office 211, P5, Podium 1, CFC', font: { bold: true, underline: true } })
+  edges('I9', 'J9', { top: THIN })
 
-  // ── Items ─────────────────────────────────────────────────────────────────
+  // ── Vendor / Ship To (rows 9-14) ─────────────────────────────────────────
+  const supplier = po.selected_quotation?.supplier
+  edges('A9', 'B9', { bottom: THIN }); edges('E9', 'F9', { bottom: THIN })
+  merged('A10', 'B10', { value: '    Vendor :', font: { bold: true }, fill: GREY, align: { horizontal: 'left' } })
+  cell('E10', { value: 'Ship To :', font: { bold: true }, fill: GREY })
+  cell('F10', { font: { bold: true }, fill: GREY })
+  edges('E10', 'F10', { top: THIN, bottom: THIN, left: THIN, right: THIN })
+  cell('A11', { value: supplier?.company_name || po.vendor || '', font: { name: 'Calibri', size: 11, bold: true }, align: { vertical: 'bottom' } })
+  edges('A11', 'B11', { top: THIN })
+  ws.mergeCells('E11:F11')
+  cell('E11', { value: 'Rotem SRS :', font: { bold: true }, align: { horizontal: 'left' } })
+  edges('E11', 'F11', { top: THIN })
+  cell('A12', { value: supplier?.company_address ? ` ${supplier.company_address}` : '', font: { name: 'Calibri', size: 11 }, align: { vertical: 'bottom' } })
+  cell('E12', { value: 'Shipping Address: 250 ST-Degla ', font: { size: 11 } })
+  cell('A13', { value: supplier?.contact_number ? `Phone : ${supplier.contact_number}` : 'Phone : ', fill: WHITE })
+  cell('E13', { value: 'Phone no: 201060604163', numFmt: '@' })
+  edges('A14', 'J14', { bottom: THIN })
+
+  // ── Items (row 15 header, rows 16.. items) ───────────────────────────────
+  ;['NO', 'Item Description ', 'Stock ', 'Average Con', 'QTY', 'Unit', 'Unit Price', 'Total '].forEach((h, i) => {
+    cell(at(i + 1, 15), { value: h, fill: GREY, align: center, numFmt: [2, 4, 5].includes(i) ? DATE : undefined }); box(at(i + 1, 15))
+  })
+  merged('I15', 'J15', { value: 'Remark ', fill: GREY, align: center })
+  edges('K15', null, { left: THIN })
+
   items.forEach((it, idx) => {
-    const iRow = ws.getRow(row)
-    iRow.height = 18
-
-    const vals = [
-      it.no ?? idx + 1,
-      it.item_description ?? '',
-      it.stock ?? '',
-      it.average_con ?? '',
-      it.qty ?? '',
-      it.unit ?? '',
-      `EGP  ${fmt(it.unit_price)}`,
-      `EGP  ${fmt(it.total)}`,
-      it.remark ?? '',
-    ]
-    const aligns = [center, left, center, center, center, center, right, right, left]
-
-    vals.forEach((v, i) => {
-      const c = ws.getCell(row, i + 1)
-      c.value     = v
-      c.font      = normalFont(10)
-      c.alignment = aligns[i]
-      c.fill      = fill(WHITE)
-      c.border    = ALL_THIN
-    })
-    row++
+    const r = 16 + idx
+    const qty = num(it.qty), price = num(it.unit_price)
+    const desc = it.item_description ?? ''
+    cell(`A${r}`, { value: it.no ?? (po.items?.length ? idx + 1 : ''), font: { size: 10 }, align: center })
+    cell(`B${r}`, { value: desc, font: { name: 'Calibri' }, align: { ...center, wrapText: true } })
+    cell(`C${r}`, { value: it.stock || '-', font: { name: 'Calibri' }, align: center, numFmt: '0' })
+    cell(`D${r}`, { value: it.average_con || '-', font: { name: '현대하모니 L' }, align: center, numFmt: '0' })
+    cell(`E${r}`, { value: qty, font: { name: '현대하모니 L' }, align: center, numFmt: '0' })
+    cell(`F${r}`, { value: it.unit ?? '', font: { name: 'Calibri' }, align: { ...center, wrapText: true } })
+    cell(`G${r}`, { value: price, align: { ...center, wrapText: true }, numFmt: EGP })
+    cell(`H${r}`, { value: { formula: `G${r}*E${r}`, result: (qty ?? 0) * (price ?? 0) }, align: { horizontal: 'left' }, numFmt: EGP })
+    for (let c = 1; c <= 8; c++) box(at(c, r))
+    merged(`I${r}`, `J${r}`, { value: it.remark ?? '', font: { size: 10 }, align: { ...center, wrapText: true } })
+    edges(`K${r}`, null, { left: THIN })
+    // Long descriptions wrap onto more lines (about 55 characters each).
+    ws.getRow(r).height = 17.25 * Math.max(1, Math.ceil(String(desc).length / 55))
   })
 
-  // ── Totals ────────────────────────────────────────────────────────────────
-  const totals = [
-    ['TAX',             fmt(po.tax)],
-    [po.withholding_tax_additive ? 'Withholding Tax (14% added)' : 'Withholding Tax', `${po.withholding_tax_additive ? '+' : '-'} ${fmt(po.withholding_tax)}`],
-    ['TOTAL',           `EGP  ${fmt(grandTotal)}`],
+  // ── Totals (rows 17-20) ──────────────────────────────────────────────────
+  const lastItem = 16 + d
+  const subtotal = items.reduce((s, it) => s + (num(it.qty) ?? 0) * (num(it.unit_price) ?? 0), 0)
+  const tax = num(po.tax) ?? 0
+  const wht = num(po.withholding_tax) ?? 0
+  const sub = R(17), taxRow = R(18), whtRow = R(19), totalRow = R(20)
+
+  edges(`A${sub}`, `F${sub}`, { top: THIN }); edges(`J${sub}`, null, { top: THIN })
+  edges(`G${sub}`, null, { right: THIN })
+  cell(`H${sub}`, { value: { formula: `SUM(H16:H${lastItem})`, result: subtotal }, align: { horizontal: 'left' }, numFmt: EGP })
+
+  cell(`G${taxRow}`, { value: 'TAX', align: { ...center, wrapText: true }, numFmt: EGP })
+  const standardTax = Math.abs(tax - subtotal * 0.14) < 0.01
+  cell(`H${taxRow}`, { value: standardTax ? { formula: `H${sub}*14/100`, result: tax } : tax, align: { horizontal: 'left' }, numFmt: EGP })
+  edges(`A${taxRow}`, `C${taxRow}`, { bottom: THIN })
+
+  cell(`G${whtRow}`, { value: 'Withholding tax', align: { ...center, wrapText: true }, numFmt: EGP })
+  cell(`H${whtRow}`, { value: wht ? wht : '-', align: { horizontal: 'left' }, numFmt: EGP })
+
+  cell(`G${totalRow}`, { value: 'TOTAL ', align: { ...center, wrapText: true }, numFmt: EGP })
+  const sign = po.withholding_tax_additive ? '+' : '-'
+  cell(`H${totalRow}`, {
+    value: { formula: wht ? `SUM(H${sub}:H${taxRow})${sign}H${whtRow}` : `SUM(H${sub}:H${taxRow})`, result: subtotal + tax + (wht ? (po.withholding_tax_additive ? wht : -wht) : 0) },
+    align: { horizontal: 'left' }, numFmt: EGP,
+  })
+  ;[sub, taxRow, whtRow, totalRow].forEach(r => { box(`H${r}`); edges(`G${r}`, null, { right: THIN }); edges(`I${r}`, null, { left: THIN }) })
+  edges(`H${R(21)}`, null, { top: THIN })
+
+  // ── Delivery terms and comments (rows 19-26) ─────────────────────────────
+  merged(`A${whtRow}`, `C${whtRow}`, { value: po.delivery_terms ? `Delivery terms: ${po.delivery_terms}` : 'Delivery terms:', fill: GREY, align: { horizontal: 'left' } })
+  merged(`A${totalRow}`, `C${R(21)}`, {
+    value: [
+      `Delivery period :    ${po.delivery_period || 'Week after receipt'}`,
+      `Payment Terms :  ${po.payment_terms || '100% payment after receipt'}`,
+      `Receipt location :  ${po.receipt_location || 'Company Warehouse.'}`,
+    ].join('\n'),
+    font: { name: 'Arial' }, align: { horizontal: 'left', wrapText: true },
+  })
+  merged(`A${R(22)}`, `C${R(22)}`, { value: 'Comments or Special Instructions', fill: GREY, align: { horizontal: 'left' } })
+  merged(`A${R(23)}`, `C${R(26)}`, { value: po.comments || 'Banking Transfer', align: { horizontal: 'left', vertical: 'top' } })
+  for (let r = whtRow; r <= R(26); r++) edges(`D${r}`, null, { left: THIN })
+  edges(`D${R(26)}`, `J${R(26)}`, { bottom: THIN })
+
+  // ── Signatures (rows 27-29) ──────────────────────────────────────────────
+  const sigs = [
+    { range: ['A', 'C'], label: 'Requester ', approval: null, text: prfLabel(po.prf?.prf_number) },
+    { range: ['D', 'D'], label: 'Procurement', approval: cycle.approval('procurement') },
+    { range: ['E', 'F'], label: 'Logistics Manager / Inventory', approval: null },
+    { range: ['G', 'H'], label: 'Depot Manager', approval: cycle.approval('depot_manager') },
+    { range: ['I', 'J'], label: 'MD', approval: cycle.approval('managing_director') },
   ]
-  totals.forEach(([label, value]) => {
-    ws.mergeCells(row, 1, row, 6)
-    ws.mergeCells(row, 8, row, 9)
-
-    const blank = ws.getCell(row, 1)
-    blank.value  = ''
-    blank.fill   = fill(WHITE)
-    blank.border = ALL_THIN
-
-    const lbl = ws.getCell(row, 7)
-    lbl.value     = label
-    lbl.font      = boldFont(10)
-    lbl.alignment = center
-    lbl.fill      = fill(LIGHT_GREY)
-    lbl.border    = ALL_THIN
-
-    const egp = ws.getCell(row, 8)
-    egp.value     = value
-    egp.font      = boldFont(10)
-    egp.alignment = right
-    egp.fill      = fill(WHITE)
-    egp.border    = ALL_THIN
-
-    ws.getRow(row).height = 18
-    row++
-  })
-
-  // ── Delivery Terms ────────────────────────────────────────────────────────
-  ws.mergeCells(row, 1, row, 4)
-  ws.mergeCells(row, 5, row, 6)
-  ws.mergeCells(row, 7, row, 9)
-
-  const deliv = ws.getCell(row, 1)
-  deliv.value = [
-    'Delivery terms:',
-    `Delivery period : ${po.delivery_period ?? 'Week'}`,
-    `Payment Terms : ${po.payment_terms ?? '100% After Received'}`,
-    `Receipt location : ${po.receipt_location ?? 'Company Warehouse'}`,
-  ].join('\n')
-  deliv.font      = normalFont(10)
-  deliv.alignment = { ...left, wrapText: true }
-  deliv.fill      = fill(WHITE)
-  deliv.border    = ALL_MED
-
-  const commLbl = ws.getCell(row, 5)
-  commLbl.value     = 'Comments or Special Instructions'
-  commLbl.font      = boldFont(10)
-  commLbl.alignment = { ...center, wrapText: true }
-  commLbl.fill      = fill(LIGHT_GREY)
-  commLbl.border    = ALL_MED
-
-  const commVal = ws.getCell(row, 7)
-  commVal.value     = po.comments ?? 'Banking Transfer'
-  commVal.font      = normalFont(10)
-  commVal.alignment = { ...left, wrapText: true }
-  commVal.fill      = fill(WHITE)
-  commVal.border    = ALL_MED
-
-  ws.getRow(row).height = 54
-  row++
-
-  // ── Signatures ────────────────────────────────────────────────────────────
-  const sigLabels = ['Requester', 'Procurement', 'Logistics Manager /', 'Depot Manager', 'MD']
-  const sigValues = [
-    po.prf?.prf_number ?? '',
-    (cycle.hasRejection ? cycle.approval('procurement')?.approver?.name : po.creator?.name) ?? '',
-    '',
-    '',
-    '',
-  ]
-
-  // Each sig takes ~2 cols — 9 cols / 5 sigs ≈ 1.8, so we do manual per-cell
-  // 5 equal sections in 9 columns: cols 1-2, 3-4, 5-6, 7-8, 9 (last gets 1 col)
-  // Better: merge each pair, last col expands
-  const sigRanges = [[1,2],[3,4],[5,6],[7,8],[9,9]]
-
-  // Label row
-  sigRanges.forEach(([s, e], i) => {
-    if (s !== e) ws.mergeCells(row, s, row, e)
-    const c = ws.getCell(row, s)
-    c.value     = sigLabels[i]
-    c.font      = boldFont(10)
-    c.alignment = center
-    c.fill      = fill(HEADER_GREY)
-    c.border    = ALL_THIN
-  })
-  ws.getRow(row).height = 20
-  row++
-
-  // Name row
-  sigRanges.forEach(([s, e], i) => {
-    if (s !== e) ws.mergeCells(row, s, row, e)
-    const c = ws.getCell(row, s)
-    c.value     = sigValues[i]
-    c.font      = normalFont(10)
-    c.alignment = center
-    c.fill      = fill(WHITE)
-    c.border    = ALL_THIN
-  })
-  ws.getRow(row).height = 28
-  row++
-
-  // Year row
   const year = po.date ? new Date(po.date).getFullYear() : new Date().getFullYear()
-  const yearVals = ['', `/${year}`, `/${year}`, `/${year}`, `/${year}`]
-  sigRanges.forEach(([s, e], i) => {
-    if (s !== e) ws.mergeCells(row, s, row, e)
-    const c = ws.getCell(row, s)
-    c.value     = yearVals[i]
-    c.font      = normalFont(10)
-    c.alignment = center
-    c.fill      = fill(WHITE)
-    c.border    = ALL_THIN
+  const head = R(27), signRow = R(28), dateRow = R(29)
+  sigs.forEach(({ range: [from, to], label, approval, text }) => {
+    const span = (r, opts) => (from === to ? (box(`${from}${r}`), cell(`${from}${r}`, opts)) : merged(`${from}${r}`, `${to}${r}`, opts))
+    span(head, { value: label, fill: GREY, align: { ...center, wrapText: label !== 'Depot Manager' && label !== 'MD' && label !== 'Requester ' }, numFmt: label === 'Depot Manager' ? DATE : undefined })
+    const image = dataUriImage(approval?.approver?.e_signature)
+    span(signRow, { value: text ?? (approval && !image ? approval.approver?.name ?? '' : ''), align: center })
+    span(dateRow, { value: approval?.acted_at ? shortDate(approval.acted_at) : `/${year}`, align: { horizontal: 'right', wrapText: from === 'A' } })
+    if (image) {
+      const c0 = COL.indexOf(from), c1 = COL.indexOf(to)
+      const spanPx = WIDTHS.slice(c0, c1 + 1).reduce((s, w) => s + pxWidth(w), 0)
+      const w = 110, h = 46
+      const startPx = Math.max(0, (spanPx - w) / 2)
+      // Walk the start offset into the right column.
+      let col = c0, rest = startPx
+      while (col < c1 && rest > pxWidth(WIDTHS[col])) { rest -= pxWidth(WIDTHS[col]); col++ }
+      ws.addImage(wb.addImage(image), { tl: { col: col + rest / pxWidth(WIDTHS[col]), row: signRow - 1 + 0.08 }, ext: { width: w, height: h }, editAs: 'oneCell' })
+    }
   })
-  ws.getRow(row).height = 18
+  ;[head, signRow, dateRow].forEach(r => edges(`K${r}`, null, { left: THIN }))
+  edges(`A${R(30)}`, `J${R(30)}`, { top: THIN })
 
-  // ── Save ──────────────────────────────────────────────────────────────────
+
   const buffer = await wb.xlsx.writeBuffer()
   saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-    `${po.po_number ?? 'PO'}.xlsx`)
+    `SRS-PRC-P01-F07 ${po.po_number ?? 'PO'}.xlsx`)
 }
