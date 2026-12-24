@@ -225,6 +225,9 @@ export default function IgiNewPage() {
               ['PO Number',  po?.po_number],
               ['PO Date',    fmtShort(po?.date)],
               ['PO Vendor',  po?.vendor],
+              ['Vendor Address', po?.vendor_address],
+              ['Vendor Contact', po?.vendor_contact],
+              ['Vendor Phone / Email', po?.vendor_phone_email],
             ].map(([k, v]) => (
               <div key={k} className="bg-neutral-50 rounded-xl px-3 py-2.5">
                 <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">{k}</p>

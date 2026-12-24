@@ -130,6 +130,9 @@ export async function generatePO(po) {
       cell([
         para([bold('Vendor :', 17)]),
         para([normal(po.vendor ?? '', 17)]),
+        ...(po.vendor_address ? [para([normal(po.vendor_address, 15)])] : []),
+        ...(po.vendor_contact ? [para([normal(`Contact: ${po.vendor_contact}`, 15)])] : []),
+        ...(po.vendor_phone_email ? [para([normal(po.vendor_phone_email, 15)])] : []),
       ], { width: Math.round(CONTENT_W * 0.40), borders: ALL_B, shade: LIGHT_GREY }),
       cell([
         para([bold('Ship To :', 17)]),

@@ -239,6 +239,9 @@ export default function PoDetail() {
             </div>
           ))}
         </div>
+        {(po.vendor_address || po.vendor_contact || po.vendor_phone_email) && <div className="border-t border-neutral-100 px-5 py-3 text-xs text-neutral-600">
+          <span className="font-semibold">Vendor details: </span>{[po.vendor_address, po.vendor_contact, po.vendor_phone_email].filter(Boolean).join(' · ')}
+        </div>}
         <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-neutral-100 border-t border-neutral-100">
           {[
             ['Delivery Terms',   po.delivery_terms   || '—'],

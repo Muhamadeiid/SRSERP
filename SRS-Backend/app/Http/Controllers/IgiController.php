@@ -34,7 +34,7 @@ class IgiController extends Controller
 
         $relations = [
             'creator:id,name,role',
-            'po:id,po_number,prf_id,vendor,date',
+            'po:id,po_number,prf_id,vendor,vendor_address,vendor_contact,vendor_phone_email,date',
             'po.prf:id,prf_number,requested_by',
             'po.prf.requester:id,name',
         ];
@@ -69,7 +69,7 @@ class IgiController extends Controller
 
         $igi->load([
             'creator:id,name,role',
-            'po:id,po_number,prf_id,vendor,date,status',
+            'po:id,po_number,prf_id,vendor,vendor_address,vendor_contact,vendor_phone_email,date,status',
             'po.prf:id,prf_number,requested_by',
             'po.prf.requester:id,name',
             'items',
@@ -168,7 +168,7 @@ class IgiController extends Controller
 
             $igi->load([
                 'creator:id,name,role',
-                'po:id,po_number,prf_id,vendor,date',
+                'po:id,po_number,prf_id,vendor,vendor_address,vendor_contact,vendor_phone_email,date',
                 'po.prf:id,prf_number,requested_by',
                 'po.prf.requester:id,name',
                 'items',
@@ -298,7 +298,7 @@ class IgiController extends Controller
 
             $igi->load([
                 'creator:id,name,role',
-                'po:id,po_number,prf_id,vendor,date',
+                'po:id,po_number,prf_id,vendor,vendor_address,vendor_phone_email,vendor_contact,date',
                 'po.prf:id,prf_number,requested_by',
                 'po.prf.requester:id,name',
                 'items',

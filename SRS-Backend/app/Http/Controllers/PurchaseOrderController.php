@@ -7,6 +7,7 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseOrderApproval;
 use App\Models\ProcurementQuotation;
+use App\Models\ProcurementSupplier;
 use App\Models\ProcurementBudgetPlan;
 use App\Models\Notification;
 use App\Services\ProcurementSopPolicy;
@@ -117,6 +118,7 @@ class PurchaseOrderController extends Controller
             'date'             => 'nullable|date',
             'category'         => 'nullable|string|max:255',
             'vendor'           => 'nullable|string|max:500',
+            'supplier_id'      => 'nullable|exists:procurement_suppliers,id',
             'tax'              => 'nullable|numeric|min:0',
             'withholding_tax'  => 'nullable|numeric|min:0',
             'withholding_tax_additive' => 'nullable|boolean',
@@ -151,11 +153,20 @@ class PurchaseOrderController extends Controller
 
         $quote = null;
         if (!empty($data['selected_quotation_id'])) {
-            $quote = ProcurementQuotation::with('items')->whereKey($data['selected_quotation_id'])
+            $quote = ProcurementQuotation::with(['items', 'supplier'])->whereKey($data['selected_quotation_id'])
                 ->where('prf_id', $prf->id)->first();
             if (!$quote) {
                 return response()->json(['success' => false, 'message' => 'Selected quotation does not belong to this PRF'], 422);
             }
+        }
+        $supplier = $quote?->supplier ?? (!empty($data['supplier_id'])
+            ? ProcurementSupplier::find($data['supplier_id']) : null);
+        if ($supplier && $supplier->status !== 'approved') {
+            return response()->json(['success' => false, 'message' => 'Only approved vendors can be selected'], 422);
+        }
+        if (!$supplier && !empty($data['vendor']) && ProcurementSupplier::query()
+            ->where('company_name', trim($data['vendor']))->where('status', 'suspended')->exists()) {
+            return response()->json(['success' => false, 'message' => 'This vendor is suspended'], 422);
         }
         // An item-level quotation becomes its own PO, holding only its items.
         $itemQuote = $quote && $quote->items->isNotEmpty();
@@ -168,7 +179,7 @@ class PurchaseOrderController extends Controller
             }
         }
 
-        return DB::transaction(function () use ($data, $prf, $quote, $itemQuote) {
+        return DB::transaction(function () use ($data, $prf, $quote, $itemQuote, $supplier) {
             $prf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
 
             // The PRF completes itself once every item is quoted, so the POs of
@@ -206,7 +217,11 @@ class PurchaseOrderController extends Controller
                 'created_by'       => auth()->id(),
                 'date'             => $data['date'] ?? now()->toDateString(),
                 'category'         => $data['category']         ?? null,
-                'vendor'           => $data['vendor']           ?? null,
+                'vendor'           => $supplier?->company_name ?? $data['vendor'] ?? null,
+                'supplier_id'      => $supplier?->id,
+                'vendor_address'   => $quote?->supplier_address ?: $supplier?->company_address,
+                'vendor_contact'   => $supplier?->interface_person,
+                'vendor_phone_email' => $quote?->supplier_phone ?: ($supplier?->phone_email ?: $supplier?->contact_number),
                 'tax'              => $data['tax']              ?? 0,
                 'withholding_tax'  => $withholdingTax,
                 'withholding_tax_additive' => $withholdingTaxAdditive,

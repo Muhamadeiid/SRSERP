@@ -205,7 +205,9 @@ export async function generateIGI(igi) {
     })), { height: 478 }),
     row(infoValues.map((t, i) => ({
       span: SPAN_INFO[i], top: THIN, bottom: THICK,
-      children: [p(run(t, { bold: true, size: 20 }), { align: AlignmentType.CENTER, line: 312 })],
+      children: [p(run(t, { bold: true, size: 20 }), { align: AlignmentType.CENTER, line: 312 }),
+        ...(i === 2 ? [po.vendor_address, po.vendor_contact, po.vendor_phone_email]
+          .filter(Boolean).map(detail => p(run(detail, { size: 16 }), { align: AlignmentType.CENTER, line: 240 })) : [])],
     })), { height: 576 }),
   ]
 

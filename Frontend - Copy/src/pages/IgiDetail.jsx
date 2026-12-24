@@ -150,6 +150,9 @@ export default function IgiDetail() {
             </div>
           ))}
         </div>
+        {(igi.po?.vendor_address || igi.po?.vendor_contact || igi.po?.vendor_phone_email) && <div className="border-t border-neutral-100 px-5 py-3 text-xs text-neutral-600">
+          <span className="font-semibold">Supplier details: </span>{[igi.po.vendor_address, igi.po.vendor_contact, igi.po.vendor_phone_email].filter(Boolean).join(' · ')}
+        </div>}
         <div className="grid grid-cols-2 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-neutral-100 border-t border-neutral-100">
           {[
             ['PO Date',          fmtShort(igi.po?.date)],

@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { Loader2, Trash2, Plus, CheckCircle, X, ArrowLeft, FileText } from 'lucide-react'
 import { getPrf } from '../services/prfService'
 import { createPo } from '../services/poService'
-import { getBudgets, getQuotations } from '../services/procurementRegistryService'
+import { getBudgets, getQuotations, getSuppliers } from '../services/procurementRegistryService'
 
 const today = () => new Date().toISOString().slice(0, 10)
 const INPUT = 'w-full px-3 py-2 text-sm bg-white border border-neutral-200 rounded-lg outline-none focus:border-primary transition-colors'
@@ -21,6 +21,7 @@ export default function PoNewPage() {
   const [submitted, setSubmitted] = useState(null)
   const [err,       setErr]       = useState('')
   const [quotations,setQuotations]= useState([])
+  const [suppliers, setSuppliers] = useState([])
   const [budgets, setBudgets] = useState([])
 
   const [form, setForm] = useState({
@@ -28,6 +29,10 @@ export default function PoNewPage() {
     date:             today(),
     category:         '',
     vendor:           '',
+    supplier_id:      '',
+    vendor_address:   '',
+    vendor_contact:   '',
+    vendor_phone_email: '',
     delivery_terms:   '',
     delivery_period:  'Week',
     payment_terms:    '100% After Received',
@@ -50,11 +55,12 @@ export default function PoNewPage() {
   const loadPrf = useCallback(async () => {
     setLoadingPrf(true)
     try {
-      const [res, quoteRes, budgetRes] = await Promise.all([getPrf(prfId), getQuotations(prfId), getBudgets()])
+      const [res, quoteRes, budgetRes, supplierRes] = await Promise.all([getPrf(prfId), getQuotations(prfId), getBudgets(), getSuppliers()])
       const data = res?.data
       // Item-level quotations open this page with ?quote=; the selector below is for older whole-PRF quotations.
       const wholeQuotes = (quoteRes?.data ?? []).filter(q => !(q.items ?? []).length)
       setQuotations(wholeQuotes)
+      setSuppliers((supplierRes?.data ?? []).filter(supplier => supplier.status === 'approved'))
       setBudgets((budgetRes?.data ?? []).filter(b => b.status === 'approved'))
       setPrf(data)
       // PO for one item-level quotation: only its items, with its prices.
@@ -76,10 +82,15 @@ export default function PoNewPage() {
           })),
           selected_quotation_id: quote.id,
           vendor: quote.supplier?.company_name || f.vendor,
+          supplier_id: quote.supplier_id || '',
+          vendor_address: quote.supplier_address || quote.supplier?.company_address || '',
+          vendor_contact: quote.supplier?.interface_person || '',
+          vendor_phone_email: quote.supplier_phone || quote.supplier?.phone_email || quote.supplier?.contact_number || '',
           delivery_period: quote.delivery_time || f.delivery_period,
         }))
         return
       }
+      const selectedQuote = wholeQuotes.find(q => q.selected)
       setForm(f => ({
         ...f,
         category: (data?.material_category ?? []).join(', '),
@@ -93,8 +104,12 @@ export default function PoNewPage() {
           unit_price:       '',
           remark:           '',
         })),
-        selected_quotation_id: wholeQuotes.find(q => q.selected)?.id || '',
-        vendor: wholeQuotes.find(q => q.selected)?.supplier?.company_name || f.vendor,
+        selected_quotation_id: selectedQuote?.id || '',
+        vendor: selectedQuote?.supplier?.company_name || f.vendor,
+        supplier_id: selectedQuote?.supplier_id || '',
+        vendor_address: selectedQuote?.supplier_address || selectedQuote?.supplier?.company_address || '',
+        vendor_contact: selectedQuote?.supplier?.interface_person || '',
+        vendor_phone_email: selectedQuote?.supplier_phone || selectedQuote?.supplier?.phone_email || selectedQuote?.supplier?.contact_number || '',
       }))
     } catch (e) {
       setErr(e.message || 'Failed to load PRF')
@@ -140,6 +155,7 @@ export default function PoNewPage() {
         date:             form.date,
         category:         form.category,
         vendor:           form.vendor,
+        supplier_id:      form.supplier_id ? Number(form.supplier_id) : null,
         tax:              parseFloat(form.tax)             || 0,
         withholding_tax:  withholdingAmt,
         withholding_tax_additive: form.apply_withholding_tax,
@@ -244,7 +260,19 @@ export default function PoNewPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-neutral-100 border-t border-neutral-100">
             <div className="px-5 py-4">
               <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider mb-1.5">Vendor</p>
-              <input value={form.vendor} onChange={e => set('vendor', e.target.value)} placeholder="Vendor name / company" className={INPUT} />
+              {!form.selected_quotation_id && <select value={form.supplier_id} onChange={e => {
+                const supplier = suppliers.find(s => String(s.id) === e.target.value)
+                setForm(current => ({ ...current, supplier_id: e.target.value,
+                  vendor: supplier?.company_name || '', vendor_address: supplier?.company_address || '',
+                  vendor_contact: supplier?.interface_person || '',
+                  vendor_phone_email: supplier?.phone_email || supplier?.contact_number || '',
+                }))
+              }} className={INPUT}>
+                <option value="">Select from Vendor Master List</option>
+                {suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.company_name}</option>)}
+              </select>}
+              <input value={form.vendor} onChange={e => set('vendor', e.target.value)} readOnly={Boolean(form.supplier_id)} placeholder="Vendor name / company" className={`${INPUT} mt-2`} />
+              {(form.vendor_address || form.vendor_contact || form.vendor_phone_email) && <p className="mt-2 whitespace-pre-line text-xs text-neutral-500">{[form.vendor_address, form.vendor_contact, form.vendor_phone_email].filter(Boolean).join(' · ')}</p>}
             </div>
             <div className="px-5 py-4">
               <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider mb-1.5">Ship To</p>
@@ -261,7 +289,7 @@ export default function PoNewPage() {
               )}
               {!quoteId && !form.direct_order && !form.sole_supplier && (
                 <label className="flex-1 min-w-[240px] text-[10px] font-bold text-neutral-400 uppercase tracking-wider">Selected Quotation
-                  <select required value={form.selected_quotation_id} onChange={e => { const q=quotations.find(x=>String(x.id)===e.target.value); setForm(f=>({...f,selected_quotation_id:e.target.value,vendor:q?.supplier?.company_name || f.vendor})) }} className={INPUT + ' mt-1.5'}>
+                  <select required value={form.selected_quotation_id} onChange={e => { const q=quotations.find(x=>String(x.id)===e.target.value); setForm(f=>({...f,selected_quotation_id:e.target.value,vendor:q?.supplier?.company_name || '',supplier_id:q?.supplier_id || '',vendor_address:q?.supplier_address || q?.supplier?.company_address || '',vendor_contact:q?.supplier?.interface_person || '',vendor_phone_email:q?.supplier_phone || q?.supplier?.phone_email || q?.supplier?.contact_number || ''})) }} className={INPUT + ' mt-1.5'}>
                     <option value="">Select approved quotation</option>
                     {quotations.map(q=><option key={q.id} value={q.id}>{q.supplier?.company_name} — EGP {fmt(Number(q.price_before_vat)+Number(q.vat||0))} — {q.lead_time_days ?? '—'} days</option>)}
                   </select>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { useSearchParams } from 'react-router-dom'
-import { Building2, Calculator, ClipboardCheck, ClipboardX, Download, FileSpreadsheet, Loader2, Plus, RefreshCw, Search, Star, Upload, X } from 'lucide-react'
+import { Ban, Building2, Calculator, ClipboardCheck, ClipboardX, Download, FileSpreadsheet, Loader2, Plus, RefreshCw, RotateCcw, Search, Star, Upload, X } from 'lucide-react'
 import {
   createBudget, createSupplier, decideBudget, evaluateSupplier, updateSupplier,
   getBudgets, getControlLog, getRejectedGoods, getSuppliers, updateRejectedGood,
@@ -68,6 +68,7 @@ export default function ProcurementRecordsPage() {
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [supplierForm, setSupplierForm] = useState(null)
+  const [selectedSupplierId, setSelectedSupplierId] = useState('')
   const [importing, setImporting] = useState(false)
   const [evaluation, setEvaluation] = useState(null)
   const [budgetForm, setBudgetForm] = useState(null)
@@ -110,6 +111,15 @@ export default function ProcurementRecordsPage() {
       setSupplierForm(null); await load()
     }
     catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+  const toggleSupplier = async supplier => {
+    const suspending = supplier.status !== 'suspended'
+    if (!window.confirm(`${suspending ? 'Suspend' : 'Reactivate'} ${supplier.company_name}?`)) return
+    setBusy(true); setError('')
+    try {
+      await updateSupplier(supplier.id, { status: suspending ? 'suspended' : (missingCriteria(supplier).length ? 'pending' : 'approved') })
+      await load()
+    } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
   const saveEvaluation = async e => {
     e.preventDefault(); setBusy(true); setError('')
@@ -165,6 +175,19 @@ export default function ProcurementRecordsPage() {
 
       {tab === 'suppliers' && <section className="space-y-4">
         {canManage && <div className="flex flex-wrap gap-2"><button onClick={() => setSupplierForm({ ...emptySupplier })} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-white text-xs font-bold"><Plus className="w-4 h-4" />New Supplier Assessment</button><button onClick={() => setImporting(true)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl border bg-white text-secondary-700 text-xs font-bold"><Upload className="w-4 h-4" />Import Vendors (Excel)</button></div>}
+        {canManage && <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Vendor to suspend or reactivate" className="min-w-56 rounded-md border border-neutral-200 bg-white px-3 py-2 text-sm" value={selectedSupplierId} onChange={e => setSelectedSupplierId(e.target.value)}>
+            <option value="">Select vendor</option>
+            {suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.company_name} ({supplier.status})</option>)}
+          </select>
+          {selectedSupplierId && (() => {
+            const supplier = suppliers.find(s => String(s.id) === selectedSupplierId)
+            return supplier && <button type="button" disabled={busy} onClick={() => toggleSupplier(supplier)} className="inline-flex items-center gap-2 rounded-md border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold disabled:opacity-50">
+              {supplier.status === 'suspended' ? <RotateCcw className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+              {supplier.status === 'suspended' ? 'Reactivate' : 'Suspend'}
+            </button>
+          })()}
+        </div>}
         <div className="bg-white border border-neutral-100 rounded-2xl overflow-x-auto"><table className="w-full text-xs min-w-[900px]"><thead className="bg-neutral-50"><tr>{['NSA No.','Supplier','Specialties','Interface','Deliveries','Performance','Next Evaluation','Status','Action'].map(h=><th key={h} className="px-4 py-3 text-left text-[10px] uppercase text-neutral-400">{h}</th>)}</tr></thead><tbody className="divide-y divide-neutral-100">{suppliers.map(s=><tr key={s.id}><td className="px-4 py-3 font-mono font-bold">{s.supplier_number}</td><td className="px-4 py-3"><b>{s.company_name}</b><div className="text-neutral-400 mt-1">{s.phone_email}</div></td><td className="px-4 py-3">{s.specialties || '—'}</td><td className="px-4 py-3">{s.interface_person || '—'}</td><td className="px-4 py-3 text-center">{s.successful_deliveries}</td><td className="px-4 py-3">{s.latest_performance_percentage == null ? '—' : `${s.latest_performance_percentage}%`}</td><td className="px-4 py-3">{fmt(s.next_evaluation_at)}</td><td className="px-4 py-3"><Badge value={s.status} />{s.status==='pending' && missingCriteria(s).length > 0 && <div className="mt-1 max-w-[220px] text-[10px] leading-snug text-amber-700">Not in quotations until assessed. Missing: {missingCriteria(s).join(', ')}</div>}</td><td className="px-4 py-3"><div className="flex flex-col items-start gap-1.5">{canManage && ['pending','approved'].includes(s.status) && <button onClick={()=>setSupplierForm(assessmentForm(s))} className="flex items-center gap-1 text-primary font-bold"><ClipboardCheck className="w-3.5 h-3.5" />{s.status==='pending' ? 'Complete assessment' : 'Edit assessment'}</button>}{canManage && <button disabled={s.successful_deliveries < 3} title={s.successful_deliveries < 3 ? 'Available after 3 successful deliveries' : ''} onClick={()=>setEvaluation({ id:s.id, name:s.company_name, ratings:Object.fromEntries(EVAL.map(([k])=>[k,3])), notes:'' })} className="flex items-center gap-1 text-primary font-bold disabled:text-neutral-300"><Star className="w-3.5 h-3.5" />Evaluate</button>}</div></td></tr>)}</tbody></table></div>
       </section>}
 

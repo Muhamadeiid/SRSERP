@@ -15,6 +15,10 @@ class PurchaseOrder extends Model
         'date',
         'category',
         'vendor',
+        'supplier_id',
+        'vendor_address',
+        'vendor_contact',
+        'vendor_phone_email',
         'tax',
         'withholding_tax',
         'withholding_tax_additive',
@@ -114,6 +118,11 @@ class PurchaseOrder extends Model
     public function selectedQuotation()
     {
         return $this->belongsTo(ProcurementQuotation::class, 'selected_quotation_id');
+    }
+
+    public function supplier()
+    {
+        return $this->belongsTo(ProcurementSupplier::class, 'supplier_id');
     }
 
     public function budgetPlan()
