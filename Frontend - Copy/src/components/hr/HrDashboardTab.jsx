@@ -26,6 +26,8 @@ export default function HrDashboardTab() {
   const isHRFull = FULL_HR_ROLES.includes(role)
 
   const [loading, setLoading] = useState(true)
+  const [statsLoading, setStatsLoading] = useState(isHRFull)
+  const [attendanceLoading, setAttendanceLoading] = useState(isHRFull)
   const [empStats, setEmpStats] = useState(null)
   const [todayAttendance, setTodayAttendance] = useState([])
   const [requests, setRequests] = useState([])
@@ -33,14 +35,16 @@ export default function HrDashboardTab() {
   const fetchAll = useCallback(async () => {
     setLoading(true)
     const tasks = [
-      getLeaveRequests().then(r => setRequests(r?.data ?? [])).catch(() => setRequests([])),
+      getLeaveRequests({ dashboard: 'hr' }).then(r => setRequests(r?.data ?? [])).catch(() => setRequests([])),
     ]
     if (isHRFull) {
+      setStatsLoading(true)
+      setAttendanceLoading(true)
       tasks.push(
-        getEmployeeStats().then(r => setEmpStats(r?.data ?? r)).catch(() => setEmpStats(null)),
+        getEmployeeStats().then(r => setEmpStats(r?.data ?? r)).catch(() => setEmpStats(null)).finally(() => setStatsLoading(false)),
         attendanceService.getAttendance({ date: todayISO() })
           .then(r => setTodayAttendance(Array.isArray(r?.data) ? r.data : []))
-          .catch(() => setTodayAttendance([])),
+          .catch(() => setTodayAttendance([])).finally(() => setAttendanceLoading(false)),
       )
     }
     await Promise.allSettled(tasks)
@@ -53,6 +57,8 @@ export default function HrDashboardTab() {
     <HRDashboardView
       user={user}
       loading={loading}
+      statsLoading={isHRFull && statsLoading}
+      attendanceLoading={isHRFull && attendanceLoading}
       empStats={empStats}
       employees={[]}
       requests={requests}

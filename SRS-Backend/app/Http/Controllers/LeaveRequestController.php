@@ -141,6 +141,21 @@ class LeaveRequestController extends Controller
 
         $query->orderByDesc('created_at');
 
+        if (in_array($request->input('dashboard'), ['hr', 'overview'], true)) {
+            $query->setEagerLoads([])->with('user:id,name,profile_photo_path')
+                ->select(['id', 'user_id', 'employee_name', 'type', 'status', 'tracking_no',
+                    'leave_type', 'start_date', 'end_date', 'days', 'ot_date', 'request_date',
+                    'start_time', 'end_time', 'hours', 'created_at', 'updated_at'])
+                ->orderByDesc('id');
+            if ($request->input('dashboard') === 'hr') {
+                $latest = fn ($type) => (clone $query)->where('type', $type)->limit(5)->get();
+                $items = $latest('lrf')->concat($latest('otr'))->values();
+            } else {
+                $items = $query->get();
+            }
+            return response()->json(['success' => true, 'data' => $items]);
+        }
+
         // Pagination — only when explicitly requested (so existing callers stay backward compatible)
         if ($request->filled('per_page')) {
             $perPage = min(200, max(1, (int) $request->per_page));

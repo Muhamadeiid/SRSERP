@@ -54,7 +54,7 @@ function StatusBadge({ status }) {
 
 export default function HRDashboardView({
   user, loading, empStats, employees, requests, notifications: _notifications, todayAttendance,
-  onRefresh, fullHrAccess = false,
+  statsLoading = loading, attendanceLoading = loading, onRefresh, fullHrAccess = false,
 }) {
   const navigate = useNavigate()
   const { departments } = useLookups()
@@ -137,10 +137,10 @@ export default function HRDashboardView({
       </header>
 
       {fullHrAccess && <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard title="Total Employees" value={total} sub="Active workforce" tone="green" icon={Users} loading={loading} onClick={() => navigate('/human-resources')} />
-        <KpiCard title="Present Today" value={present} sub={`${percentage(present)}% of the workforce has a punch today`} tone="blue" icon={UserCheck} loading={loading} onClick={() => navigate('/human-resources/attendance')} />
-        <KpiCard title="Absent Today" value={absent} sub={`${percentage(absent)}% marked absent today`} tone="red" icon={AlertCircle} loading={loading} onClick={() => navigate('/human-resources/attendance?status=absent')} />
-        <KpiCard title="Today Leave" value={leaveToday} sub={`${percentage(leaveToday)}% on approved leave`} tone="amber" icon={CalendarDays} loading={loading} onClick={() => navigate('/human-resources/attendance?status=leave')} />
+        <KpiCard title="Total Employees" value={total} sub="Active workforce" tone="green" icon={Users} loading={statsLoading} onClick={() => navigate('/human-resources')} />
+        <KpiCard title="Present Today" value={present} sub={`${percentage(present)}% of the workforce has a punch today`} tone="blue" icon={UserCheck} loading={attendanceLoading} onClick={() => navigate('/human-resources/attendance')} />
+        <KpiCard title="Absent Today" value={absent} sub={`${percentage(absent)}% marked absent today`} tone="red" icon={AlertCircle} loading={attendanceLoading} onClick={() => navigate('/human-resources/attendance?status=absent')} />
+        <KpiCard title="Today Leave" value={leaveToday} sub={`${percentage(leaveToday)}% on approved leave`} tone="amber" icon={CalendarDays} loading={attendanceLoading} onClick={() => navigate('/human-resources/attendance?status=leave')} />
       </section>}
 
       <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">

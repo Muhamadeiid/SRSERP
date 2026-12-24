@@ -225,7 +225,7 @@ export default function DashboardPage() {
           setTodayAttendance(Array.isArray(r?.data) ? r.data : [])
         }).catch(() => {}).finally(() => loaded('attendance')),
       )
-      secondaryTasks.push(getLeaveRequests().then(r => setReqs(r?.data ?? [])).catch(() => {}))
+      secondaryTasks.push(getLeaveRequests({ dashboard: 'overview' }).then(r => setReqs(r?.data ?? [])).catch(() => {}))
       secondaryTasks.push(
         attendanceService.getDashboardWeek(weekStartISO(), todayISO())
           .then(r => {
@@ -236,7 +236,7 @@ export default function DashboardPage() {
       )
     } else {
       // All other roles (staff, manager, procurement, ehs) — see just their own submitted requests
-      coreTasks.push(getLeaveRequests().then(r => setReqs(r?.data ?? [])).catch(() => {}))
+      coreTasks.push(getLeaveRequests({ dashboard: 'overview' }).then(r => setReqs(r?.data ?? [])).catch(() => {}))
     }
     if (canSeeProc) {
       secondaryTasks.push(getPrfs({ summary: 1 }).then(r => setPrfs(r?.data ?? [])).catch(() => {}).finally(() => loaded('procurement')))
