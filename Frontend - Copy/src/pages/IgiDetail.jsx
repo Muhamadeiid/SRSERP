@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { Loader2, ArrowLeft, ClipboardCheck, Printer, X } from 'lucide-react'
+import { Loader2, ArrowLeft, ClipboardCheck, Printer, X, ImagePlus } from 'lucide-react'
 import { decideIgi, getIgi, submitIgiApproval, updateIgi, IGI_STATUS_LABELS, IGI_STATUS_STYLES } from '../services/igiService'
 import { createRejectedGood } from '../services/procurementRegistryService'
+import { readPhotos } from '../utils/photoUpload'
 
 const fmtShort = (d) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 
@@ -23,12 +24,14 @@ export default function IgiDetail() {
   const [err,     setErr]     = useState('')
   const [busy,    setBusy]    = useState(false)
   const [rejectForm, setRejectForm] = useState(null)
+  const photoInput = useRef(null)
 
   const canEdit = ['admin', 'depot_manager', 'procurement', 'purchasing'].includes(user?.role)
   const userDepartment = String(user?.department || '').toLowerCase()
   const canConfirmLabels = ['admin', 'procurement', 'purchasing', 'store_staff'].includes(user?.role)
     || userDepartment.includes('inventory') || userDepartment.includes('store')
   const canReject = canEdit || igi?.po?.prf?.requester?.id === user?.id
+  const editPhotos = canEdit && igi?.approval_status === 'draft'
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -47,6 +50,19 @@ export default function IgiDetail() {
 
   const submitApproval = async () => { setBusy(true); try { const res=await submitIgiApproval(id); setIgi(res?.data??null) } catch(e){alert(e.message)} finally{setBusy(false)} }
   const decideApproval = async action => { setBusy(true); try { const res=await decideIgi(id,{action}); setIgi(res?.data??null) } catch(e){alert(e.message)} finally{setBusy(false)} }
+  // Photos can be added or removed while the IGI is still a draft.
+  const savePhotos = async (photos) => {
+    setBusy(true)
+    try { const res = await updateIgi(id, { photos }); setIgi(res?.data ?? null) }
+    catch (e) { alert(e.message) }
+    finally { setBusy(false) }
+  }
+  const addPhotos = async (files) => {
+    const added = await readPhotos(files)
+    if (added.length) await savePhotos([...(igi.photos ?? []), ...added])
+  }
+  const removePhoto = (idx) => savePhotos((igi.photos ?? []).filter((_, i) => i !== idx))
+
   const confirmLabels = async () => { setBusy(true); try { const res=await updateIgi(id,{labels_applied_at:new Date().toISOString()}); setIgi(res?.data??null) } catch(e){alert(e.message)} finally{setBusy(false)} }
 
   const handlePrint = async () => {
@@ -184,25 +200,55 @@ export default function IgiDetail() {
       </div>
 
       {/* Photos */}
-      {(igi.photos?.length > 0 || igi.photos_notes) && (
-        <div className="bg-white rounded-2xl border border-neutral-100 p-5 space-y-4">
-          <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">Photos of Goods Received</p>
-          {igi.photos?.length > 0 && (
+      {(igi.photos?.length > 0 || igi.photos_notes || editPhotos) && (
+        <div className="bg-white rounded-2xl border border-neutral-100 p-5 space-y-4"
+          onPaste={editPhotos ? (e => {
+            const files = Array.from(e.clipboardData?.items ?? []).filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean)
+            if (files.length) { e.preventDefault(); addPhotos(files) }
+          }) : undefined}>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">Photos of Goods Received</p>
+            {editPhotos && (
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-neutral-400">or paste (Ctrl+V) in this box</span>
+                <button type="button" disabled={busy} onClick={() => photoInput.current?.click()}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold rounded-lg transition-colors disabled:opacity-50">
+                  <ImagePlus className="w-3.5 h-3.5" /> Add Photos
+                </button>
+                <input ref={photoInput} type="file" accept="image/*" multiple className="hidden"
+                  onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; addPhotos(files) }} />
+              </div>
+            )}
+          </div>
+          {igi.photos?.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {igi.photos.map((src, idx) => (
-                <a key={idx} href={src} target="_blank" rel="noreferrer"
-                  className="block rounded-xl overflow-hidden border border-neutral-200 bg-neutral-50 aspect-video hover:opacity-90 transition-opacity relative">
-                  <img src={src} alt={`Photo ${idx + 1}`} className="w-full h-full object-cover" />
+                <div key={idx} className="relative group rounded-xl overflow-hidden border border-neutral-200 bg-neutral-50 aspect-video">
+                  <a href={src} target="_blank" rel="noreferrer" className="block w-full h-full hover:opacity-90 transition-opacity">
+                    <img src={src} alt={`Photo ${idx + 1}`} className="w-full h-full object-cover" />
+                  </a>
                   <span className="absolute bottom-1.5 left-1.5 bg-black/50 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
                     {idx + 1}
                   </span>
-                </a>
+                  {editPhotos && (
+                    <button type="button" disabled={busy} onClick={() => removePhoto(idx)} title="Remove photo"
+                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow">
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               ))}
+            </div>
+          ) : editPhotos && (
+            <div className="border-2 border-dashed border-neutral-200 rounded-xl py-8 text-center text-neutral-300">
+              <ImagePlus className="w-8 h-8 mx-auto mb-2" />
+              <p className="text-xs">Add or paste photos of the received goods</p>
             </div>
           )}
           {igi.photos_notes && (
             <p className="text-xs text-secondary-700 whitespace-pre-wrap">{igi.photos_notes}</p>
           )}
+          {igi.photos?.length > 0 && <p className="text-[10px] text-neutral-400">{igi.photos.length} photo{igi.photos.length === 1 ? '' : 's'} · printed three per line in the IGI Word form</p>}
         </div>
       )}
 

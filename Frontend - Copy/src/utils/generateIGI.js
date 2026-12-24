@@ -54,7 +54,7 @@ function p(children, o = {}) {
   return new Paragraph({
     children: Array.isArray(children) ? children : [children],
     alignment: o.align ?? AlignmentType.LEFT,
-    spacing: { before: o.before ?? 0, after: 0, line: o.line ?? 240 },
+    spacing: { before: o.before ?? 0, after: o.after ?? 0, line: o.line ?? 240 },
     keepNext: o.keepNext,
     keepLines: o.keepNext,
   })
@@ -90,24 +90,39 @@ async function fetchBytes(url) {
   } catch { return null }
 }
 
-// Photo (data URL) → bytes, type and a size that fits the photo row.
-async function photo(dataUrl, maxH = 115) {
+// Same picture box as the PRF notes images: up to 3 side by side, each scaled
+// to fit 2.13 × 1.0 in (96 px per inch) without changing its shape.
+const PHOTO_PER_ROW = 3
+const PHOTO_BOX_W = ((6.9 - 0.25 * (PHOTO_PER_ROW - 1)) / PHOTO_PER_ROW) * 96
+const PHOTO_BOX_H = 1.0 * 96
+
+// Picture (data URL) → bytes, type and a size that fits maxW × maxH pixels.
+// Formats Word can't embed (webp and the like) are redrawn as PNG.
+async function photo(dataUrl, maxH = PHOTO_BOX_H, maxW = PHOTO_BOX_W) {
   try {
-    const [head, b64] = String(dataUrl).split(',')
-    if (!b64) return null
-    let type = (head.match(/data:image\/(\w+)/) ?? [])[1] ?? 'png'
-    if (type === 'jpeg') type = 'jpg'
-    if (!['png', 'jpg', 'gif', 'bmp'].includes(type)) return null
-    const data = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0))
-    const size = await new Promise(resolve => {
-      const img = new Image()
-      img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight })
-      img.onerror = () => resolve({ w: 4, h: 3 })
-      img.src = dataUrl
+    let uri = String(dataUrl)
+    const img = await new Promise(resolve => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => resolve(null)
+      el.src = uri
     })
-    const h = maxH
-    const w = Math.min(Math.round((size.w / (size.h || 1)) * h), 330)
-    return { data, type, w, h }
+    if (!img || !img.naturalWidth) return null
+    let type = (uri.match(/^data:image\/([\w+.-]+)/) ?? [])[1] ?? ''
+    if (type === 'jpeg') type = 'jpg'
+    if (!['png', 'jpg', 'gif', 'bmp'].includes(type)) {
+      const c = document.createElement('canvas')
+      c.width = img.naturalWidth
+      c.height = img.naturalHeight
+      c.getContext('2d').drawImage(img, 0, 0)
+      uri = c.toDataURL('image/png')
+      type = 'png'
+    }
+    const b64 = uri.split(',')[1]
+    if (!b64) return null
+    const data = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0))
+    const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight)
+    return { data, type, w: Math.max(1, Math.round(img.naturalWidth * scale)), h: Math.max(1, Math.round(img.naturalHeight * scale)) }
   } catch { return null }
 }
 
@@ -228,15 +243,15 @@ export async function generateIGI(igi) {
   })
 
   // ── Photos ──
-  const pics = (await Promise.all((igi.photos ?? []).slice(0, 8).map(x => photo(x)))).filter(Boolean)
+  const pics = (await Promise.all((igi.photos ?? []).map(x => photo(x)))).filter(Boolean)
   const photoParas = []
-  for (let i = 0; i < pics.length; i += 4) {
+  for (let i = 0; i < pics.length; i += PHOTO_PER_ROW) {
     const runs = []
-    pics.slice(i, i + 4).forEach((ph, j) => {
-      if (j) runs.push(run('   '))
+    pics.slice(i, i + PHOTO_PER_ROW).forEach((ph, j) => {
+      if (j) runs.push(run('    '))
       runs.push(new ImageRun({ data: ph.data, type: ph.type, transformation: { width: ph.w, height: ph.h } }))
     })
-    photoParas.push(p([run(' '), ...runs], { before: 120, line: 360 }))
+    photoParas.push(p(runs, { before: 60, after: 60, align: AlignmentType.CENTER }))
   }
   if (igi.photos_notes) photoParas.push(p(run(igi.photos_notes, { size: 20 }), { before: 60 }))
   if (!photoParas.length) photoParas.push(p(run(' '), { before: 120, line: 360 }))
@@ -257,7 +272,7 @@ export async function generateIGI(igi) {
   for (const [i, [labelText, stage]] of STAGES.entries()) {
     const a = (igi.approvals ?? []).filter(x => x.stage === stage && x.action === 'approve').at(-1)
     const who = a?.approver ?? (stage === 'requester' ? requester : null)
-    const sig = a?.approver?.e_signature ? await photo(a.approver.e_signature, 26) : null
+    const sig = a?.approver?.e_signature ? await photo(a.approver.e_signature, 26, 110) : null
     const date = slashDate(a?.acted_at)
     const top = i === 0 ? THICK : THIN
     const bottom = i === STAGES.length - 1 ? THICK : THIN

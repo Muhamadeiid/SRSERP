@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux'
 import { Loader2, ArrowLeft, ClipboardCheck, Plus, Trash2, ImagePlus, X as XIcon } from 'lucide-react'
 import { getPo } from '../services/poService'
 import { createIgi } from '../services/igiService'
+import { readPhotos } from '../utils/photoUpload'
 
 const fmtShort = (d) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 
@@ -59,23 +60,12 @@ export default function IgiNewPage() {
   const fileInputRef = useRef(null)
 
   // ── Photo helpers ────────────────────────────────────────────────────────
-  const readFileAsBase64 = (file) => new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = e => resolve(e.target.result)
-    reader.onerror = reject
-    reader.readAsDataURL(file)
-  })
-
   const addPhotos = async (files) => {
-    const imgs = await Promise.all(
-      Array.from(files)
-        .filter(f => f.type.startsWith('image/'))
-        .map(readFileAsBase64)
-    )
+    const imgs = await readPhotos(files)
     if (imgs.length) setPhotos(prev => [...prev, ...imgs])
   }
 
-  const handleFileChange = (e) => addPhotos(e.target.files)
+  const handleFileChange = (e) => addPhotos(Array.from(e.target.files ?? []))
 
   const handlePaste = async (e) => {
     const items = Array.from(e.clipboardData?.items ?? [])
@@ -334,7 +324,7 @@ export default function IgiNewPage() {
               <ImagePlus className="w-3.5 h-3.5" /> Upload
             </button>
             <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden"
-              onChange={handleFileChange} />
+              onChange={e => { handleFileChange(e); e.target.value = '' }} />
           </div>
         </div>
 
