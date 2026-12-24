@@ -591,13 +591,33 @@ class ProcurementRegistryController extends Controller
         return response()->json(['success'=>true,'data'=>$rejectedGood->fresh()]);
     }
 
-    public function controlLog(): JsonResponse
+    public function controlLog(Request $request): JsonResponse
     {
         if (!$this->canAccess()) return response()->json(['message'=>'Forbidden'],403);
         // One row per PO (a PRF split across quotations has several POs);
         // a PRF without a PO still gets one row.
-        $rows = Prf::with(['requester:id,name','items','purchaseOrders.items','purchaseOrders.igi:id,po_id,igi_number,status,date'])
-            ->latest()->get()->flatMap(function ($prf) {
+        $summary = $request->boolean('summary');
+        $relations = ['requester:id,name','items:id,prf_id,required_by_date','purchaseOrders.igi:id,po_id,igi_number,status,date'];
+        if (!$summary) $relations[] = 'purchaseOrders.items:id,po_id,item_description,qty,unit';
+        $query = Prf::with($relations)->latest();
+        if ($request->filled('search')) {
+            $term = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($term) {
+                $q->where('prf_number', 'like', "%{$term}%")
+                    ->orWhereHas('requester', fn ($u) => $u->where('name', 'like', "%{$term}%"))
+                    ->orWhereHas('purchaseOrders', fn ($po) => $po->where('po_number', 'like', "%{$term}%")
+                        ->orWhere('vendor', 'like', "%{$term}%"));
+            });
+        }
+        $page = null;
+        if ($request->filled('per_page')) {
+            $perPage = min(100, max(1, (int) $request->input('per_page')));
+            $page = $query->paginate($perPage);
+            $prfs = $page->getCollection();
+        } else {
+            $prfs = $query->get();
+        }
+        $rows = $prfs->flatMap(function ($prf) use ($summary) {
                 $pos = $prf->purchaseOrders->isEmpty() ? collect([null]) : $prf->purchaseOrders;
                 return $pos->map(fn ($po) => [
                     'prf_id'=>$prf->id,'prf_number'=>$prf->prf_number,'requester'=>$prf->requester?->name,
@@ -609,11 +629,12 @@ class ProcurementRegistryController extends Controller
                     'payment_method'=>$po?->payment_method,'payment_reference'=>$po?->payment_reference,
                     'paid_at'=>$po?->paid_at,
                     'delivery_date'=>$po?->igi?->date,'igi_number'=>$po?->igi?->igi_number,'igi_status'=>$po?->igi?->status,
-                    'delivered_items'=>$po?->items?->map(fn ($item) => [
+                    'delivered_items'=>$summary ? null : $po?->items?->map(fn ($item) => [
                         'description'=>$item->item_description,'quantity'=>$item->qty,'unit'=>$item->unit,
                     ])->values(),
                 ]);
             })->values();
-        return response()->json(['success'=>true,'data'=>$rows]);
+        return response()->json(['success'=>true,'data'=>$rows,
+            'pagination'=>$page ? ['current_page'=>$page->currentPage(), 'last_page'=>$page->lastPage(), 'total'=>$page->total()] : null]);
     }
 }

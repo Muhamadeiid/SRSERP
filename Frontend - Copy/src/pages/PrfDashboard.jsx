@@ -74,8 +74,8 @@ export default function PrfDashboard() {
     setWarning('')
     try {
       const [prfResult, poResult, supplierResult] = await Promise.allSettled([
-        getPrfs(),
-        canSeePOs ? getPos() : Promise.resolve({ data: [] }),
+        getPrfs({ summary: 1 }),
+        canSeePOs ? getPos({ summary: 1 }) : Promise.resolve({ data: [] }),
         canSeePOs ? getSuppliers({ summary: 1 }) : Promise.resolve({ data: [] }),
       ])
       if (prfResult.status === 'rejected') throw prfResult.reason
@@ -385,7 +385,7 @@ export default function PrfDashboard() {
                 className="flex items-center justify-between bg-white px-3 py-2.5 rounded-lg border border-blue-200 hover:bg-blue-50 transition-all text-left">
                 <div>
                   <p className="text-xs font-bold text-secondary-700">{p.prf_number}</p>
-                  <p className="text-[10px] text-neutral-400">{p.requester?.name} · {p.items?.length ?? 0} items</p>
+                  <p className="text-[10px] text-neutral-400">{p.requester?.name} · {p.items_count ?? 0} items</p>
                 </div>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${PRF_STATUS_STYLES[p.status]}`}>
                   {PRF_STATUS_LABELS[p.status]}
@@ -462,7 +462,7 @@ export default function PrfDashboard() {
                         {fmtShort(p.date)}
                       </div>
                     </td>
-                    <td className="px-4 sm:px-5 py-3.5 text-neutral-600 hidden md:table-cell">{p.items?.length ?? 0}</td>
+                    <td className="px-4 sm:px-5 py-3.5 text-neutral-600 hidden md:table-cell">{p.items_count ?? 0}</td>
                     <td className="px-4 sm:px-5 py-3.5">
                       <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-full border ${PRF_STATUS_STYLES[p.status]}`}>
                         {PRF_STATUS_LABELS[p.status]}

@@ -60,11 +60,12 @@ class PrfController extends Controller
 
         // List views never need e-signatures or the notes attachment; those are
         // returned only by show() for the single PRF being opened or printed.
-        $query = Prf::with([
-            'requester:id,name,email,role',
-            'items',
-            'approvals.approver:id,name,role',
-        ]);
+        $summary = $request->boolean('summary');
+        $query = $summary
+            ? Prf::query()->select(['id', 'prf_number', 'requested_by', 'date', 'material_category',
+                'notes', 'status', 'igi_confirmed_at', 'created_at', 'updated_at'])
+                ->with(['requester:id,name', 'approvals:id,prf_id,acted_at'])->withCount('items')
+            : Prf::with(['requester:id,name,email,role', 'items', 'approvals.approver:id,name,role']);
         $forList = fn ($prfs) => $prfs->each->makeHidden(['notes_image', 'notes_images']);
 
         if ($request->boolean('mine')) {

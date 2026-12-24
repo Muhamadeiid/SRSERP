@@ -69,7 +69,7 @@ export default function PrfMasterList() {
     setLoading(true)
     setErr('')
     try {
-      const res = await getPrfs()
+      const res = await getPrfs({ summary: 1 })
       setPrfs(res?.data ?? [])
     } catch (e) {
       setErr(e.message || 'Failed to load')
@@ -127,7 +127,7 @@ export default function PrfMasterList() {
         prf:    p.prf_number || '—',
         name:   p.requester?.name || '—',
         date:   fmtShort(p.date),
-        items:  p.items?.length ?? 0,
+        items:  p.items_count ?? 0,
         cats:   Array.isArray(p.material_category) ? p.material_category.join(', ') : '',
         status: PRF_STATUS_LABELS[p.status] || p.status,
         igi: p.igi_confirmed_at ? 'Yes' : 'No',
@@ -425,7 +425,7 @@ function PrfTable({ rows, loading, err, emptyText, onOpen, onIgiToggle, markingI
                 </td>
                 <td className="px-4 py-3 text-center">
                   <span className="inline-flex items-center gap-1 rounded-md bg-neutral-100 px-2 py-0.5 font-bold tabular-nums text-neutral-600">
-                    <Package className="h-3 w-3 text-neutral-400" />{p.items?.length ?? 0}
+                    <Package className="h-3 w-3 text-neutral-400" />{p.items_count ?? 0}
                   </span>
                 </td>
                 <td className="max-w-[260px] px-4 py-3">

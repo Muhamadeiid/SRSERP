@@ -239,7 +239,7 @@ export default function DashboardPage() {
       coreTasks.push(getLeaveRequests().then(r => setReqs(r?.data ?? [])).catch(() => {}))
     }
     if (canSeeProc) {
-      secondaryTasks.push(getPrfs().then(r => setPrfs(r?.data ?? [])).catch(() => {}).finally(() => loaded('procurement')))
+      secondaryTasks.push(getPrfs({ summary: 1 }).then(r => setPrfs(r?.data ?? [])).catch(() => {}).finally(() => loaded('procurement')))
     }
     if (canSeeMaintenance) {
       secondaryTasks.push(getMaintenanceTasks().then(r => setMaintenanceTasks(r?.data ?? [])).catch(() => {}).finally(() => loaded('maintenance')))
@@ -257,7 +257,9 @@ export default function DashboardPage() {
 
   useEffect(() => {
     fetchAll()
-    const t = setInterval(() => fetchAll(true), 60000)
+    const t = setInterval(() => {
+      if (!document.hidden) fetchAll(true)
+    }, 300000)
     return () => clearInterval(t)
   }, [fetchAll])
 

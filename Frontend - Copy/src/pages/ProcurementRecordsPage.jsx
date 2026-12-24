@@ -67,6 +67,10 @@ export default function ProcurementRecordsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
+  const [logPage, setLogPage] = useState(1)
+  const [logPages, setLogPages] = useState(1)
+  const [logLoading, setLogLoading] = useState(false)
+  const [logRefresh, setLogRefresh] = useState(0)
   const [supplierForm, setSupplierForm] = useState(null)
   const [selectedSupplierId, setSelectedSupplierId] = useState('')
   const [importing, setImporting] = useState(false)
@@ -76,12 +80,27 @@ export default function ProcurementRecordsPage() {
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
+    setLogRefresh(value => value + 1)
     try {
-      const [s, b, r, l] = await Promise.all([getSuppliers(), getBudgets(), getRejectedGoods(), getControlLog()])
-      setData({ suppliers: s.data || [], budgets: b.data || [], rejected: r.data || [], log: l.data || [] })
+      const [s, b, r] = await Promise.all([getSuppliers(), getBudgets(), getRejectedGoods()])
+      setData(previous => ({ ...previous, suppliers: s.data || [], budgets: b.data || [], rejected: r.data || [] }))
     } catch (e) { setError(e.message) } finally { setLoading(false) }
   }, [])
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    if (tab !== 'log') return
+    let active = true
+    const timer = setTimeout(async () => {
+      setLogLoading(true)
+      try {
+        const response = await getControlLog({ per_page: 50, page: logPage, search: search.trim(), summary: 1 })
+        if (!active) return
+        setData(previous => ({ ...previous, log: response.data || [] }))
+        setLogPages(response.pagination?.last_page || 1)
+      } catch (e) { if (active) setError(e.message) } finally { if (active) setLogLoading(false) }
+    }, search ? 300 : 0)
+    return () => { active = false; clearTimeout(timer) }
+  }, [tab, logPage, search, logRefresh])
   useEffect(() => {
     const nextTab = searchParams.get('tab')
     if (RECORD_TABS.includes(nextTab)) setTab(nextTab)
@@ -90,6 +109,7 @@ export default function ProcurementRecordsPage() {
   const selectTab = (nextTab) => {
     setTab(nextTab)
     setSearch('')
+    setLogPage(1)
     setSearchParams({ tab: nextTab }, { replace: true })
   }
 
@@ -97,10 +117,7 @@ export default function ProcurementRecordsPage() {
     const q = search.trim().toLowerCase()
     return !q ? data.suppliers : data.suppliers.filter(s => `${s.supplier_number} ${s.company_name} ${s.specialties} ${s.interface_person}`.toLowerCase().includes(q))
   }, [data.suppliers, search])
-  const log = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return !q ? data.log : data.log.filter(x => Object.values(x).join(' ').toLowerCase().includes(q))
-  }, [data.log, search])
+  const log = data.log
 
   const saveSupplier = async e => {
     e.preventDefault(); setBusy(true); setError('')
@@ -137,7 +154,8 @@ export default function ProcurementRecordsPage() {
   }
   const exportRegister = async () => {
     const { generateProcurementRegister } = await import('../utils/generateProcurementRegister')
-    return generateProcurementRegister(data)
+    const response = await getControlLog()
+    return generateProcurementRegister({ ...data, log: response.data || [] })
   }
   const prepareBudgetFromPrfs = async () => {
     setBusy(true); setError('')
@@ -171,7 +189,7 @@ export default function ProcurementRecordsPage() {
     </div>
     {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
     {loading ? <div className="py-20 flex justify-center"><Loader2 className="w-7 h-7 animate-spin text-primary" /></div> : <>
-      {(tab === 'suppliers' || tab === 'log') && <div className="relative max-w-md"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-300" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search..." className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-neutral-200 bg-white text-sm outline-none focus:border-primary" /></div>}
+      {(tab === 'suppliers' || tab === 'log') && <div className="relative max-w-md"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-300" /><input value={search} onChange={e => { setSearch(e.target.value); if (tab === 'log') setLogPage(1) }} placeholder="Search..." className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-neutral-200 bg-white text-sm outline-none focus:border-primary" /></div>}
 
       {tab === 'suppliers' && <section className="space-y-4">
         {canManage && <div className="flex flex-wrap gap-2"><button onClick={() => setSupplierForm({ ...emptySupplier })} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-white text-xs font-bold"><Plus className="w-4 h-4" />New Supplier Assessment</button><button onClick={() => setImporting(true)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl border bg-white text-secondary-700 text-xs font-bold"><Upload className="w-4 h-4" />Import Vendors (Excel)</button></div>}
@@ -198,7 +216,13 @@ export default function ProcurementRecordsPage() {
 
       {tab === 'rejected' && <div className="bg-white border border-neutral-100 rounded-2xl overflow-x-auto"><table className="w-full text-xs min-w-[850px]"><thead className="bg-neutral-50"><tr>{['RGF No.','PO','Item','Qty','Rejecting Date','Reason','Status','Action'].map(h=><th key={h} className="px-4 py-3 text-left text-[10px] uppercase text-neutral-400">{h}</th>)}</tr></thead><tbody className="divide-y divide-neutral-100">{data.rejected.map(r=><tr key={r.id}><td className="px-4 py-3 font-mono font-bold">{r.rejection_number}</td><td className="px-4 py-3">{r.igi?.po?.po_number || '—'}</td><td className="px-4 py-3">{r.item_description}<div className="text-neutral-400">{r.part_number}</div></td><td className="px-4 py-3">{r.quantity_affected}</td><td className="px-4 py-3">{fmt(r.rejecting_date)}</td><td className="px-4 py-3 max-w-xs">{r.reason}</td><td className="px-4 py-3"><Badge value={r.status} /></td><td className="px-4 py-3">{canManage && r.status!=='closed' && <select value={r.status} onChange={async e=>{setBusy(true);try{await updateRejectedGood(r.id,{status:e.target.value});await load()}catch(x){setError(x.message)}finally{setBusy(false)}}} className="border rounded-lg px-2 py-1"><option value="pending_return">Pending return</option><option value="supplier_acknowledged">Supplier acknowledged</option><option value="returned">Returned</option><option value="closed">Closed</option></select>}</td></tr>)}</tbody></table></div>}
 
-      {tab === 'log' && <div className="bg-white border border-neutral-100 rounded-2xl overflow-x-auto"><table className="w-full text-xs min-w-[1150px]"><thead className="bg-neutral-50"><tr>{['PRF','Requester','Req. Date','Required By','PRF Status','PO','Supplier','PO Date','PO Approval','PO Status','IGI','Delivery','Payment'].map(h=><th key={h} className="px-3 py-3 text-left text-[10px] uppercase text-neutral-400">{h}</th>)}</tr></thead><tbody className="divide-y divide-neutral-100">{log.map(x=><tr key={x.prf_id}><td className="px-3 py-3 font-mono font-bold">{x.prf_number}</td><td className="px-3 py-3">{x.requester}</td><td className="px-3 py-3">{fmt(x.prf_date)}</td><td className="px-3 py-3">{fmt(x.required_by_date)}</td><td className="px-3 py-3"><Badge value={x.prf_status}/></td><td className="px-3 py-3 font-mono">{x.po_number||'—'}</td><td className="px-3 py-3">{x.supplier||'—'}</td><td className="px-3 py-3">{fmt(x.po_date)}</td><td className="px-3 py-3"><Badge value={x.approval_status}/></td><td className="px-3 py-3"><Badge value={x.po_status}/></td><td className="px-3 py-3 font-mono">{x.igi_number||'—'}</td><td className="px-3 py-3">{fmt(x.delivery_date)}</td><td className="px-3 py-3"><Badge value={x.payment_status}/></td></tr>)}</tbody></table></div>}
+      {tab === 'log' && <div className="bg-white border border-neutral-100 rounded-2xl overflow-x-auto"><table className="w-full text-xs min-w-[1150px]"><thead className="bg-neutral-50"><tr>{['PRF','Requester','Req. Date','Required By','PRF Status','PO','Supplier','PO Date','PO Approval','PO Status','IGI','Delivery','Payment'].map(h=><th key={h} className="px-3 py-3 text-left text-[10px] uppercase text-neutral-400">{h}</th>)}</tr></thead><tbody className="divide-y divide-neutral-100">{log.map(x=><tr key={`${x.prf_id}-${x.po_id || 'no-po'}`}><td className="px-3 py-3 font-mono font-bold">{x.prf_number}</td><td className="px-3 py-3">{x.requester}</td><td className="px-3 py-3">{fmt(x.prf_date)}</td><td className="px-3 py-3">{fmt(x.required_by_date)}</td><td className="px-3 py-3"><Badge value={x.prf_status}/></td><td className="px-3 py-3 font-mono">{x.po_number||'—'}</td><td className="px-3 py-3">{x.supplier||'—'}</td><td className="px-3 py-3">{fmt(x.po_date)}</td><td className="px-3 py-3"><Badge value={x.approval_status}/></td><td className="px-3 py-3"><Badge value={x.po_status}/></td><td className="px-3 py-3 font-mono">{x.igi_number||'—'}</td><td className="px-3 py-3">{fmt(x.delivery_date)}</td><td className="px-3 py-3"><Badge value={x.payment_status}/></td></tr>)}</tbody></table></div>}
+      {tab === 'log' && <div className="flex items-center justify-end gap-3 text-xs text-neutral-600">
+        {logLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+        <button type="button" disabled={logPage <= 1 || logLoading} onClick={() => setLogPage(page => page - 1)} className="rounded border px-3 py-1.5 disabled:opacity-40">Previous</button>
+        <span>Page {logPage} of {logPages}</span>
+        <button type="button" disabled={logPage >= logPages || logLoading} onClick={() => setLogPage(page => page + 1)} className="rounded border px-3 py-1.5 disabled:opacity-40">Next</button>
+      </div>}
     </>}
 
     {importing && <VendorImportDialog existing={data.suppliers} onClose={() => setImporting(false)} onDone={load} />}

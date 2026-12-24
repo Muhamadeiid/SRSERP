@@ -28,6 +28,30 @@ class PrfItemQuotationTest extends TestCase
         $this->assertArrayNotHasKey('preparer', $row);
     }
 
+    public function test_prf_summary_returns_item_count_without_item_and_approval_payloads(): void
+    {
+        [$prf] = $this->prfWithItems(2);
+        Sanctum::actingAs($this->user('admin'));
+
+        $row = collect($this->getJson('/api/procurement/prfs?summary=1')->assertOk()->json('data'))
+            ->firstWhere('id', $prf->id);
+        $this->assertSame(2, $row['items_count']);
+        $this->assertArrayNotHasKey('items', $row);
+        $this->assertSame([], $row['approvals']);
+    }
+
+    public function test_control_log_can_be_paged_without_losing_po_rows(): void
+    {
+        [$prf] = $this->prfWithItems(1);
+        Sanctum::actingAs($this->user('admin'));
+
+        $response = $this->getJson('/api/procurement/control-log?per_page=50&summary=1&search='.$prf->prf_number)
+            ->assertOk();
+        $this->assertSame($prf->prf_number, $response->json('data.0.prf_number'));
+        $this->assertNull($response->json('data.0.delivered_items'));
+        $this->assertSame(1, $response->json('pagination.current_page'));
+    }
+
     public function test_a_prf_split_across_quotations_gets_one_po_each_and_completes_when_all_items_are_quoted(): void
     {
         [$prf, $items] = $this->prfWithItems(3);
@@ -170,6 +194,13 @@ class PrfItemQuotationTest extends TestCase
             'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 10]],
         ])->assertCreated()->json('data');
         $po = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q))->assertCreated()->json('data');
+
+        $summary = collect($this->getJson('/api/procurement/pos?summary=1')->assertOk()->json('data'))
+            ->firstWhere('id', $po['id']);
+        $this->assertSame($po['po_number'], $summary['po_number']);
+        $this->assertSame(2.0, (float) $summary['remaining_qty']);
+        $this->assertArrayNotHasKey('approvals', $summary);
+        $this->assertArrayNotHasKey('selected_quotation', $summary);
 
         // The Depot Manager can read the PO Master List.
         Sanctum::actingAs($this->user('depot_manager'));

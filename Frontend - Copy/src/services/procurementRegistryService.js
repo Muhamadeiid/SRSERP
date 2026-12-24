@@ -30,7 +30,10 @@ export const decideBudget = (id, data) => request(`/procurement/budgets/${id}/de
 export const getRejectedGoods = () => request('/procurement/rejected-goods')
 export const createRejectedGood = data => request('/procurement/rejected-goods', { method: 'POST', body: JSON.stringify(data) })
 export const updateRejectedGood = (id, data) => request(`/procurement/rejected-goods/${id}`, { method: 'PUT', body: JSON.stringify(data) })
-export const getControlLog = () => request('/procurement/control-log')
+export const getControlLog = (params = {}) => {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString()
+  return request(`/procurement/control-log${qs ? `?${qs}` : ''}`)
+}
 export const deleteQuotation = (prfId, quotationId) => request(`/procurement/prfs/${prfId}/quotations/${quotationId}`, { method: 'DELETE' })
 // SRS-PRC-P01-F09 Master List PR PO Control Sheet
 export const getMasterControl = () => request('/procurement/master-control')
