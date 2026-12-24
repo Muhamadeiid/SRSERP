@@ -75,11 +75,9 @@ const REQ_STATUS_META = {
   rescheduled:      { label: 'Rescheduled',      cls: 'bg-orange-50 text-orange-700 border-orange-200' },
   cancelled:        { label: 'Cancelled',        cls: 'bg-neutral-50 text-neutral-500 border-neutral-200' },
 }
-function MyRequestsCard({ reqs, loading, onOpen, onResubmit, onNewRequest }) {
+function MyRequestsCard({ reqs, counts, loading, onOpen, onResubmit, onNewRequest }) {
   const items = (reqs || []).slice(0, 5)
-  const pendingCount    = reqs.filter(r => ['pending','manager_approved','hr_approved','cancellation_pending'].includes(r.status)).length
-  const approvedCount   = reqs.filter(r => r.status === 'approved').length
-  const rescheduledOpen = reqs.filter(r => r.status === 'rescheduled').length
+  const { pending: pendingCount = 0, approved: approvedCount = 0, rescheduled: rescheduledOpen = 0 } = counts
 
   return (
     <div className="bg-white rounded-2xl border border-neutral-100 shadow-sm overflow-hidden border-l-4 border-l-blue-500">
@@ -200,7 +198,8 @@ export default function DashboardPage() {
   const [ready, setReady] = useState({ stats: false, attendance: false, procurement: false, maintenance: false, materials: false })
   const [empStats,  setEmpStats]  = useState(null)
   const [employees, setEmployees] = useState([])
-  const [reqs,      setReqs]      = useState([])
+  const [overview, setOverview] = useState({ data: [], counts: {}, latest_requests: [] })
+  const { data: reqs, counts } = overview
   const [prfs,      setPrfs]      = useState([])
   const [notifs,    setNotifs]    = useState([])
   const [todayAttendance, setTodayAttendance] = useState([])
@@ -225,7 +224,7 @@ export default function DashboardPage() {
           setTodayAttendance(Array.isArray(r?.data) ? r.data : [])
         }).catch(() => {}).finally(() => loaded('attendance')),
       )
-      secondaryTasks.push(getLeaveRequests({ dashboard: 'overview' }).then(r => setReqs(r?.data ?? [])).catch(() => {}))
+      secondaryTasks.push(getLeaveRequests({ dashboard: 'overview' }).then(setOverview).catch(() => {}))
       secondaryTasks.push(
         attendanceService.getDashboardWeek(weekStartISO(), todayISO())
           .then(r => {
@@ -236,7 +235,7 @@ export default function DashboardPage() {
       )
     } else {
       // All other roles (staff, manager, procurement, ehs) — see just their own submitted requests
-      coreTasks.push(getLeaveRequests({ dashboard: 'overview' }).then(r => setReqs(r?.data ?? [])).catch(() => {}))
+      coreTasks.push(getLeaveRequests({ dashboard: 'overview' }).then(setOverview).catch(() => {}))
     }
     if (canSeeProc) {
       secondaryTasks.push(getPrfs({ summary: 1 }).then(r => setPrfs(r?.data ?? [])).catch(() => {}).finally(() => loaded('procurement')))
@@ -264,13 +263,8 @@ export default function DashboardPage() {
   }, [fetchAll])
 
   // ── Derived stats ───────────────────────────────────────────
-  const pendingLeaves     = useMemo(() => reqs.filter(r => ['pending','manager_approved'].includes(r.status)).length, [reqs])
-  const pendingLrfCount   = useMemo(() => reqs.filter(r => r.type === 'lrf' && ['pending','manager_approved'].includes(r.status)).length, [reqs])
-  const pendingOtCount    = useMemo(() => reqs.filter(r => r.type === 'otr' && ['pending','manager_approved'].includes(r.status)).length, [reqs])
-  const approvedThisMonth = useMemo(() => {
-    const start = new Date(); start.setDate(1)
-    return reqs.filter(r => r.status === 'approved' && new Date(r.created_at) >= start).length
-  }, [reqs])
+  const { pending_lrf: pendingLrfCount = 0, pending_ot: pendingOtCount = 0, approved_month: approvedThisMonth = 0 } = counts
+  const pendingLeaves = pendingLrfCount + pendingOtCount
 
   const pendingPrfs  = useMemo(() => prfs.filter(p => p.status?.startsWith('pending')).length, [prfs])
   // Completed and closed PRFs went through every approval
@@ -348,7 +342,7 @@ export default function DashboardPage() {
         loading={loading}
         empStats={empStats}
         todayAttendance={todayAttendance}
-        leaveRequests={reqs}
+        pendingLeaves={counts.pending ?? 0}
         procurementRequests={prfs}
         maintenanceTasks={maintenanceTasks}
         withdrawalStats={withdrawalStats}
@@ -391,7 +385,7 @@ export default function DashboardPage() {
       </div>
 
       {/* ══ My Requests — visible to non-HR roles (staff, manager, procurement, ehs) ══ */}
-      {!isHRFull && <MyRequestsCard reqs={reqs} loading={loading} onOpen={(id) => navigate(`/human-resources/leave?req=${id}`)} onResubmit={(id) => navigate(`/human-resources/leave?resubmit=${id}`)} onNewRequest={() => navigate('/human-resources/leave')} />}
+      {!isHRFull && <MyRequestsCard reqs={overview.latest_requests} counts={counts} loading={loading} onOpen={(id) => navigate(`/human-resources/leave?req=${id}`)} onResubmit={(id) => navigate(`/human-resources/leave?resubmit=${id}`)} onNewRequest={() => navigate('/human-resources/leave')} />}
 
       <DeptSection title="Birthdays" subtitle="Today & tomorrow" icon={CakeSlice} accentColor="border-l-pink-500" headerBg="bg-pink-50/40" iconBg="bg-pink-100 text-pink-600">
         {birthdays.length ? <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{birthdays.map(item => <div key={item.id} className="flex items-center gap-3 rounded-md border border-pink-100 bg-pink-50/50 p-3"><UserAvatar user={item.user} name={item.name} /><span className="min-w-0 flex-1"><strong className="block truncate text-xs text-secondary-700">{item.name}</strong><span className="mt-0.5 block truncate text-[10px] text-neutral-500">{item.position || '—'} · {String(item.department || '—').replaceAll('_', ' ')}</span></span><span className="text-[10px] font-bold text-pink-600">{item.date_label}</span></div>)}</div> : <p className="py-4 text-center text-xs text-neutral-400">No birthdays today or tomorrow</p>}

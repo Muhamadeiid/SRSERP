@@ -27,7 +27,7 @@ import ActivityStream from './ActivityStream'
 export default function OperationsDashboardView({
   user, loading, refreshing, onRefresh, dataReady = {},
   fullHrAccess, fullProcurementAccess, fullMaintenanceAccess, fullMaterialAccess,
-  empStats, todayAttendance = [], leaveRequests = [],
+  empStats, todayAttendance = [], pendingLeaves = 0,
   procurementRequests = [], maintenanceTasks = [], withdrawalStats = null, birthdays = [],
   attendanceWeek = { rows: [], loading: false, error: false },
 }) {
@@ -111,9 +111,6 @@ export default function OperationsDashboardView({
 
   // ── What is actually waiting on this user right now ────────────────────────
   const attentionItems = useMemo(() => {
-    const pendingLeaves = leaveRequests.filter(
-      request => ['pending', 'manager_approved', 'hr_approved', 'cancellation_pending'].includes(request.status)
-    ).length
 
     return [
       fullHrAccess && {
@@ -145,7 +142,7 @@ export default function OperationsDashboardView({
         tone: 'amber',
       },
     ].filter(Boolean)
-  }, [leaveRequests, prfPending, criticalTasks, dueSoon,
+  }, [pendingLeaves, prfPending, criticalTasks, dueSoon,
       fullHrAccess, fullProcurementAccess, fullMaintenanceAccess])
 
   return (

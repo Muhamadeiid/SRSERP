@@ -151,7 +151,17 @@ class LeaveRequestController extends Controller
                 $latest = fn ($type) => (clone $query)->where('type', $type)->limit(5)->get();
                 $items = $latest('lrf')->concat($latest('otr'))->values();
             } else {
-                $items = $query->get();
+                $counts = (clone $query)->toBase()->reorder()->select([])
+                    ->selectRaw("COUNT(CASE WHEN status IN ('pending','manager_approved','hr_approved','cancellation_pending') THEN 1 END) AS pending,
+                        COUNT(CASE WHEN status IN ('pending','manager_approved') AND type = 'lrf' THEN 1 END) AS pending_lrf,
+                        COUNT(CASE WHEN status IN ('pending','manager_approved') AND type = 'otr' THEN 1 END) AS pending_ot,
+                        COUNT(CASE WHEN status = 'approved' THEN 1 END) AS approved,
+                        COUNT(CASE WHEN status = 'rescheduled' THEN 1 END) AS rescheduled,
+                        COUNT(CASE WHEN status = 'approved' AND created_at >= ? THEN 1 END) AS approved_month",
+                        [now()->startOfMonth()])->first();
+                return response()->json(['success' => true, 'counts' => array_map('intval', (array) $counts),
+                    'latest_requests' => (clone $query)->limit(5)->get(),
+                    'data' => $query->reorder('updated_at', 'desc')->orderByDesc('id')->limit(30)->get()]);
             }
             return response()->json(['success' => true, 'data' => $items]);
         }
