@@ -19,6 +19,7 @@ export const getSuppliers = (params = {}) => {
   return request(`/procurement/suppliers${qs ? `?${qs}` : ''}`)
 }
 export const createSupplier = data => request('/procurement/suppliers', { method: 'POST', body: JSON.stringify(data) })
+export const importSuppliers = rows => request('/procurement/suppliers/import', { method: 'POST', body: JSON.stringify({ rows }) })
 export const updateSupplier = (id, data) => request(`/procurement/suppliers/${id}`, { method: 'PUT', body: JSON.stringify(data) })
 export const evaluateSupplier = (id, data) => request(`/procurement/suppliers/${id}/evaluations`, { method: 'POST', body: JSON.stringify(data) })
 export const getQuotations = prfId => request(`/procurement/prfs/${prfId}/quotations`)

@@ -26,6 +26,13 @@ class ProcurementRegistryController extends Controller
         'valid_commercial_registration', 'valid_tax_registration', 'technical_support_available',
         'timely_competitive_quotations', 'clear_payment_lead_time', 'clear_warranty_terms', 'ehs_compliant',
     ];
+    /** Vendor details an import may set (SRS-PRC-P01-F01 / F03). */
+    private const INFO_FIELDS = [
+        'specialties' => 'nullable|string|max:2000', 'business_type' => 'nullable|string|max:255',
+        'lead_time' => 'nullable|string|max:100', 'origin' => 'nullable|string|max:255',
+        'interface_person' => 'nullable|string|max:255', 'contact_number' => 'nullable|string|max:100',
+        'phone_email' => 'nullable|string|max:255', 'company_address' => 'nullable|string|max:2000',
+    ];
     private const WEIGHTS = ['c01'=>15,'c02'=>15,'c03'=>10,'c04'=>10,'c05'=>5,'c06'=>10,'c07'=>5,'c08'=>10,'c09'=>5,'c10'=>15];
 
     private function canAccess(): bool
@@ -69,7 +76,7 @@ class ProcurementRegistryController extends Controller
             'company_name' => 'required|string|max:255', 'company_address' => 'nullable|string|max:2000',
             'interface_person' => 'nullable|string|max:255', 'business_type' => 'nullable|string|max:255',
             'phone_email' => 'nullable|string|max:255', 'locations_count' => 'nullable|integer|min:0',
-            'specialties' => 'nullable|string|max:2000', 'origin' => 'nullable|string|max:255',
+            'specialties' => 'nullable|string|max:2000', 'lead_time' => 'nullable|string|max:100', 'origin' => 'nullable|string|max:255',
             'contact_number' => 'nullable|string|max:100',
             'is_contractor' => 'nullable|boolean', 'ohs_instructions_acknowledged_at' => 'nullable|date',
             'ohs_acknowledgement_reference' => 'nullable|string|max:255',
@@ -107,7 +114,7 @@ class ProcurementRegistryController extends Controller
             'company_name' => 'sometimes|string|max:255', 'company_address' => 'nullable|string|max:2000',
             'interface_person' => 'nullable|string|max:255', 'business_type' => 'nullable|string|max:255',
             'phone_email' => 'nullable|string|max:255', 'locations_count' => 'nullable|integer|min:0',
-            'specialties' => 'nullable|string|max:2000', 'origin' => 'nullable|string|max:255',
+            'specialties' => 'nullable|string|max:2000', 'lead_time' => 'nullable|string|max:100', 'origin' => 'nullable|string|max:255',
             'contact_number' => 'nullable|string|max:100', 'status' => 'nullable|in:pending,approved,re_evaluation,suspended',
             'is_contractor' => 'sometimes|boolean', 'ohs_instructions_acknowledged_at' => 'nullable|date',
             'ohs_acknowledgement_reference' => 'nullable|string|max:255',
@@ -144,6 +151,106 @@ class ProcurementRegistryController extends Controller
         }
         $supplier->update($allowed);
         return response()->json(['success' => true, 'data' => $supplier->fresh(['preparer:id,name,e_signature','evaluations'])]);
+    }
+
+    /**
+     * Bulk add vendors from the Vendor Master List (SRS-PRC-P01-F03) Excel.
+     * New vendors are created with their F01 assessment answers; a vendor that
+     * already exists (same name) only gets its empty details filled. A row with
+     * all ten C-01..C-10 ratings also records that vendor evaluation (F02).
+     */
+    public function importSuppliers(Request $request): JsonResponse
+    {
+        if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can import suppliers'], 403);
+        $rules = [
+            'rows' => 'required|array|min:1|max:1000',
+            'rows.*.company_name' => 'required|string|max:255',
+            'rows.*.evaluation_date' => 'nullable|date',
+            'rows.*.ratings' => 'nullable|array',
+        ];
+        foreach (self::INFO_FIELDS as $key => $rule) $rules["rows.*.{$key}"] = $rule;
+        foreach (self::ASSESSMENT_CRITERIA as $key) $rules["rows.*.{$key}"] = 'nullable|boolean';
+        foreach (self::RATING_KEYS as $key) $rules["rows.*.ratings.{$key}"] = 'nullable|integer|between:1,5';
+        $data = $request->validate($rules);
+
+        return DB::transaction(function () use ($data) {
+            $result = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'evaluations' => 0, 'rows' => []];
+            foreach ($data['rows'] as $i => $row) {
+                $name = trim(preg_replace('/\s+/', ' ', $row['company_name']));
+                $info = collect(self::INFO_FIELDS)->keys()
+                    ->mapWithKeys(fn ($k) => [$k => is_string($row[$k] ?? null) ? (trim($row[$k]) ?: null) : ($row[$k] ?? null)])
+                    ->filter(fn ($v) => $v !== null)->all();
+
+                $supplier = ProcurementSupplier::query()->lockForUpdate()
+                    ->whereRaw('LOWER(TRIM(company_name)) = ?', [mb_strtolower($name)])->first();
+                if ($supplier) {
+                    // Never overwrite what is already in the system: only fill blanks.
+                    $fill = collect($info)->filter(fn ($v, $k) => blank($supplier->{$k}))->all();
+                    if ($fill) $supplier->update($fill);
+                    $action = $fill ? 'updated' : 'unchanged';
+                } else {
+                    $criteria = collect(self::ASSESSMENT_CRITERIA)->mapWithKeys(fn ($k) => [$k => (bool) ($row[$k] ?? false)])->all();
+                    $next = ((int) ProcurementSupplier::lockForUpdate()->max('id')) + 1;
+                    $supplier = ProcurementSupplier::create(['company_name' => $name] + $info + $criteria + [
+                        'supplier_number' => 'NSA-EG1-' . now()->format('Y') . '-' . str_pad((string) $next, 4, '0', STR_PAD_LEFT),
+                        'prepared_by' => auth()->id(),
+                        'status' => collect($criteria)->every(fn ($v) => $v) ? 'approved' : 'pending',
+                    ]);
+                    $action = 'created';
+                }
+                $result[$action]++;
+
+                $evaluated = false;
+                $ratings = array_filter($row['ratings'] ?? [], fn ($v) => $v !== null);
+                if (count(array_intersect_key($ratings, array_flip(self::RATING_KEYS))) === count(self::RATING_KEYS)) {
+                    $evaluated = $this->importEvaluation($supplier, $ratings, $row['evaluation_date'] ?? null);
+                    if ($evaluated) $result['evaluations']++;
+                }
+                $result['rows'][] = ['row' => $i + 1, 'company_name' => $name, 'supplier_number' => $supplier->supplier_number,
+                    'action' => $action, 'evaluation' => $evaluated, 'status' => $supplier->fresh()->status];
+            }
+            return response()->json(['success' => true, 'data' => $result]);
+        });
+    }
+
+    /** Records a past evaluation once (same vendor + date is skipped). */
+    private function importEvaluation(ProcurementSupplier $supplier, array $ratings, ?string $date): bool
+    {
+        $date = $date ? \Illuminate\Support\Carbon::parse($date)->startOfDay() : today();
+        if ($supplier->evaluations()->whereDate('evaluation_date', $date)->exists()) return false;
+        $ratings = collect(self::RATING_KEYS)->mapWithKeys(fn ($k) => [$k => (int) $ratings[$k]])->all();
+        $percentage = 0;
+        foreach (self::WEIGHTS as $key => $weight) $percentage += ($ratings[$key] / 5) * $weight;
+        $percentage = round($percentage, 2);
+        $previous = $supplier->evaluations()->whereDate('evaluation_date', '<', $date)->first();
+        $outcome = ProcurementSopPolicy::vendorEvaluationOutcome($percentage, $previous?->percentage);
+
+        $next = ((int) ProcurementVendorEvaluation::lockForUpdate()->max('id')) + 1;
+        ProcurementVendorEvaluation::create([
+            'evaluation_number' => 'VE-EG1-' . $date->format('Y') . '-' . str_pad((string) $next, 4, '0', STR_PAD_LEFT),
+            'supplier_id' => $supplier->id, 'evaluation_date' => $date->toDateString(),
+            'ratings' => $ratings, 'grand_total' => array_sum($ratings), 'percentage' => $percentage,
+            'outcome' => $outcome, 'notes' => 'Imported from the Vendor Master List (SRS-PRC-P01-F03)',
+            'prepared_by' => auth()->id(),
+        ]);
+
+        // Only the newest evaluation drives the vendor's current standing.
+        if ($supplier->last_evaluated_at && $supplier->last_evaluated_at->gt($date)) return true;
+        $eligible = collect(self::ASSESSMENT_CRITERIA)->every(fn ($k) => (bool) $supplier->{$k});
+        $needsImprovement = $outcome === 're_evaluation';
+        $supplier->update([
+            'latest_performance_percentage' => $percentage,
+            // A Pending vendor with an incomplete F01 assessment stays Pending whatever
+            // the score; a vendor already approved in the system keeps its standing.
+            'status' => ($eligible || $supplier->status !== 'pending') ? $outcome : 'pending',
+            'last_evaluated_at' => $date,
+            'next_evaluation_at' => $needsImprovement ? $date->copy()->addDays(30) : $date->copy()->addMonths(6),
+            'improvement_requested_at' => $needsImprovement ? $date : null,
+            'improvement_due_at' => $needsImprovement ? $date->copy()->addDays(30) : null,
+            // Being evaluated means the 3-delivery gate was already passed.
+            'successful_deliveries' => max((int) $supplier->successful_deliveries, 3),
+        ]);
+        return true;
     }
 
     public function evaluateSupplier(Request $request, ProcurementSupplier $supplier): JsonResponse

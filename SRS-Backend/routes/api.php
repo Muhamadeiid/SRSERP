@@ -231,6 +231,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         // rejected goods and the live PO/PR control sheet.
         Route::get('/suppliers', [ProcurementRegistryController::class, 'suppliers']);
         Route::post('/suppliers', [ProcurementRegistryController::class, 'storeSupplier']);
+        Route::post('/suppliers/import', [ProcurementRegistryController::class, 'importSuppliers']);
         Route::put('/suppliers/{supplier}', [ProcurementRegistryController::class, 'updateSupplier']);
         Route::post('/suppliers/{supplier}/evaluations', [ProcurementRegistryController::class, 'evaluateSupplier']);
         Route::get('/prfs/{prf}/quotations', [ProcurementRegistryController::class, 'quotations']);
