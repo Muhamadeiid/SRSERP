@@ -1,5 +1,6 @@
 import { saveAs } from 'file-saver'
 import { poApprovalCycle } from './poApprovalCycle'
+import { poTotals } from './poTax'
 
 // Purchase Order in the exact layout of the standard form SRS-PRC-P01-F07 Rev.02
 // (sheet "SE", columns A-K, landscape A4 on one page). Rows 1-16 are fixed;
@@ -201,13 +202,17 @@ export async function generatePO_Excel(po) {
   edges(`G${sub}`, null, { right: THIN })
   cell(`H${sub}`, { value: { formula: `SUM(H16:H${lastItem})`, result: subtotal }, align: { horizontal: 'left' }, numFmt: EGP })
 
-  cell(`G${taxRow}`, { value: 'TAX', align: { ...center, wrapText: true }, numFmt: EGP })
-  const standardTax = Math.abs(tax - subtotal * 0.14) < 0.01
-  cell(`H${taxRow}`, { value: standardTax ? { formula: `H${sub}*14/100`, result: tax } : tax, align: { horizontal: 'left' }, numFmt: EGP })
+  const totals = poTotals(po)
+  cell(`G${taxRow}`, { value: totals.vatLabel, align: { ...center, wrapText: true }, numFmt: EGP })
+  const vatPct = totals.rated ? totals.vatRate : 14
+  const standardTax = vatPct > 0 && Math.abs(tax - subtotal * vatPct / 100) < 0.01
+  cell(`H${taxRow}`, { value: standardTax ? { formula: `H${sub}*${vatPct}/100`, result: tax } : tax, align: { horizontal: 'left' }, numFmt: EGP })
   edges(`A${taxRow}`, `C${taxRow}`, { bottom: THIN })
 
-  cell(`G${whtRow}`, { value: 'Withholding tax', align: { ...center, wrapText: true }, numFmt: EGP })
-  cell(`H${whtRow}`, { value: wht ? wht : '-', align: { horizontal: 'left' }, numFmt: EGP })
+  cell(`G${whtRow}`, { value: totals.whtLabel, align: { ...center, wrapText: true }, numFmt: EGP })
+  const whtPct = !totals.additive && po.withholding_rate ? Number(po.withholding_rate) : 0
+  const standardWht = whtPct > 0 && Math.abs(wht - subtotal * whtPct / 100) < 0.01
+  cell(`H${whtRow}`, { value: standardWht ? { formula: `H${sub}*${whtPct}/100`, result: wht } : (wht ? wht : '-'), align: { horizontal: 'left' }, numFmt: EGP })
 
   cell(`G${totalRow}`, { value: 'TOTAL ', align: { ...center, wrapText: true }, numFmt: EGP })
   const sign = po.withholding_tax_additive ? '+' : '-'

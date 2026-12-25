@@ -129,6 +129,8 @@ class PurchaseOrderController extends Controller
             'tax'              => 'nullable|numeric|min:0',
             'withholding_tax'  => 'nullable|numeric|min:0',
             'withholding_tax_additive' => 'nullable|boolean',
+            'vat_rate'         => 'nullable|numeric|in:0,' . PurchaseOrder::VAT_RATE,
+            'withholding_type' => 'nullable|in:' . implode(',', array_keys(PurchaseOrder::WITHHOLDING_RATES)),
             'delivery_terms'   => 'nullable|string|max:500',
             'delivery_period'  => 'nullable|string|max:255',
             'payment_terms'    => 'nullable|string|max:255',
@@ -213,10 +215,9 @@ class PurchaseOrderController extends Controller
                 ], 422);
             }
 
-            $withholdingTaxAdditive = (bool) ($data['withholding_tax_additive'] ?? false);
-            $withholdingTax = $withholdingTaxAdditive
-                ? $this->calculateAdditiveWithholdingTax($data['items'])
-                : 0;
+            // VAT 14% unless switched off; withholding tax chosen from the list.
+            $vatRate = (float) ($data['vat_rate'] ?? PurchaseOrder::VAT_RATE);
+            $withholdingType = $data['withholding_type'] ?? 'none';
 
             $po = PurchaseOrder::create([
                 'po_number'        => $data['po_number'] ?? PurchaseOrder::generateNumber(),
@@ -229,9 +230,12 @@ class PurchaseOrderController extends Controller
                 'vendor_address'   => $quote?->supplier_address ?: $supplier?->company_address,
                 'vendor_contact'   => $supplier?->interface_person,
                 'vendor_phone_email' => $quote?->supplier_phone ?: ($supplier?->phone_email ?: $supplier?->contact_number),
-                'tax'              => $data['tax']              ?? 0,
-                'withholding_tax'  => $withholdingTax,
-                'withholding_tax_additive' => $withholdingTaxAdditive,
+                'tax'              => 0,
+                'vat_rate'         => $vatRate,
+                'withholding_tax'  => 0,
+                'withholding_type' => $withholdingType,
+                'withholding_rate' => PurchaseOrder::WITHHOLDING_RATES[$withholdingType] ?? 0,
+                'withholding_tax_additive' => false,
                 'delivery_terms'   => $data['delivery_terms']   ?? null,
                 'delivery_period'  => $data['delivery_period']  ?? 'Week',
                 'payment_terms'    => $data['payment_terms']    ?? '100% After Received',
@@ -267,6 +271,8 @@ class PurchaseOrderController extends Controller
                 ]);
             }
 
+            $po->refreshTaxAmounts();
+
             return response()->json([
                 'success' => true,
                 'data'    => $po->fresh(['prf.requester', 'creator', 'items']),
@@ -297,6 +303,8 @@ class PurchaseOrderController extends Controller
             'tax'              => 'nullable|numeric|min:0',
             'withholding_tax'  => 'nullable|numeric|min:0',
             'withholding_tax_additive' => 'nullable|boolean',
+            'vat_rate'         => 'nullable|numeric|in:0,' . PurchaseOrder::VAT_RATE,
+            'withholding_type' => 'nullable|in:' . implode(',', array_keys(PurchaseOrder::WITHHOLDING_RATES)),
             'delivery_terms'   => 'nullable|string|max:500',
             'delivery_period'  => 'nullable|string|max:255',
             'payment_terms'    => 'nullable|string|max:255',
@@ -333,7 +341,7 @@ class PurchaseOrderController extends Controller
         $data = $v->validated();
 
         $commercialFields = [
-            'po_number','date','category','vendor','tax','withholding_tax','withholding_tax_additive','delivery_terms',
+            'po_number','date','category','vendor','tax','withholding_tax','withholding_tax_additive','vat_rate','withholding_type','delivery_terms',
             'delivery_period','payment_terms','receipt_location','comments','sole_supplier',
             'sole_supplier_justification','direct_order','direct_order_reason','budget_plan_id','selected_quotation_id','items',
         ];
@@ -463,20 +471,36 @@ class PurchaseOrderController extends Controller
                 }
             }
 
-            $withholdingTaxAdditive = array_key_exists('withholding_tax_additive', $data)
-                ? (bool) $data['withholding_tax_additive']
-                : (bool) $po->withholding_tax_additive;
-
-            if (array_key_exists('withholding_tax_additive', $data)
-                || ($withholdingTaxAdditive && (isset($data['items']) || array_key_exists('withholding_tax', $data)))) {
-                $withholdingTax = $withholdingTaxAdditive
-                    ? round((float) $po->items()->sum('total') * 0.14, 2)
-                    : 0;
-
+            $ratesGiven = array_key_exists('vat_rate', $data) || array_key_exists('withholding_type', $data);
+            if ($ratesGiven) {
+                // Switching a PO to the rate choices (or changing them).
+                $type = $data['withholding_type'] ?? ($po->withholding_type ?: 'none');
                 $po->update([
-                    'withholding_tax' => $withholdingTax,
-                    'withholding_tax_additive' => $withholdingTaxAdditive,
+                    'vat_rate'         => array_key_exists('vat_rate', $data) && $data['vat_rate'] !== null
+                        ? (float) $data['vat_rate']
+                        : ($po->vat_rate ?? PurchaseOrder::VAT_RATE),
+                    'withholding_type' => $type,
+                    'withholding_rate' => PurchaseOrder::WITHHOLDING_RATES[$type] ?? 0,
                 ]);
+            }
+
+            if ($po->vat_rate !== null) {
+                if ($ratesGiven || isset($data['items'])) {
+                    $po->refreshTaxAmounts();
+                }
+            } else {
+                // POs from before the rate choices keep their stored amounts.
+                $withholdingTaxAdditive = array_key_exists('withholding_tax_additive', $data)
+                    ? (bool) $data['withholding_tax_additive']
+                    : (bool) $po->withholding_tax_additive;
+
+                if (array_key_exists('withholding_tax_additive', $data)
+                    || ($withholdingTaxAdditive && (isset($data['items']) || array_key_exists('withholding_tax', $data)))) {
+                    $po->update([
+                        'withholding_tax' => $withholdingTaxAdditive ? round((float) $po->items()->sum('total') * 0.14, 2) : 0,
+                        'withholding_tax_additive' => $withholdingTaxAdditive,
+                    ]);
+                }
             }
 
             return response()->json([

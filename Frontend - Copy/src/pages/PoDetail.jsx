@@ -5,6 +5,7 @@ import { Loader2, ArrowLeft, FileText, Printer, ClipboardCheck, Pencil, Check, X
 import { decidePo, getPo, submitPoApproval, updatePo, PO_STATUS_LABELS, PO_STATUS_STYLES } from '../services/poService'
 import { IGI_STATUS_LABELS, IGI_STATUS_STYLES } from '../services/igiService'
 import { poApprovalCycle } from '../utils/poApprovalCycle'
+import { VAT_RATE, WITHHOLDING_TYPES, poTotals } from '../utils/poTax'
 
 const fmt      = (n) => (n == null ? '—' : Number(n).toLocaleString('en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 const fmtShort = (d) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
@@ -24,6 +25,7 @@ export default function PoDetail() {
   const [editingNo,   setEditingNo]   = useState(false)
   const [poNoDraft,   setPoNoDraft]   = useState('')
   const [savingNo,    setSavingNo]    = useState(false)
+  const [savingTax,   setSavingTax]   = useState(false)
   const [dispatchForm,setDispatchForm]= useState(null)
   const [paymentForm, setPaymentForm] = useState(null)
   const cycle = poApprovalCycle(po ?? {})
@@ -70,6 +72,23 @@ export default function PoDetail() {
       alert(e.message)
     } finally {
       setSavingNo(false)
+    }
+  }
+
+  const saveTax = async (patch) => {
+    setSavingTax(true)
+    try {
+      // Send both choices so an older PO switches fully to the rates.
+      const current = {
+        vat_rate: po.vat_rate ?? (Number(po.tax) > 0 ? VAT_RATE : 0),
+        withholding_type: po.withholding_type || 'none',
+      }
+      const res = await updatePo(id, { ...current, ...patch })
+      setPo(prev => ({ ...prev, ...(res?.data ?? {}) }))
+    } catch (e) {
+      alert(e.message)
+    } finally {
+      setSavingTax(false)
     }
   }
 
@@ -139,9 +158,11 @@ export default function PoDetail() {
     </div>
   )
 
-  const subtotal       = (po.items ?? []).reduce((s, it) => s + (it.total ?? 0), 0)
-  const withholding    = po.withholding_tax ?? 0
-  const grandTotal     = subtotal + (po.tax ?? 0) + (po.withholding_tax_additive ? withholding : -withholding)
+  const totals         = poTotals(po)
+  const { subtotal }   = totals
+  const grandTotal     = totals.total
+  // VAT / withholding can be changed while the PO is still a draft (or rejected).
+  const canEditTax     = canEdit && po.status !== 'cancelled' && ['draft', 'rejected'].includes(po.approval_status)
 
   return (
     <div className="p-4 sm:p-6 lg:p-7 space-y-6">
@@ -302,13 +323,25 @@ export default function PoDetail() {
               <span className="text-neutral-500">Subtotal</span>
               <span className="font-semibold text-secondary-700">EGP {fmt(subtotal)}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-neutral-500">TAX</span>
-              <span className="text-neutral-600">EGP {fmt(po.tax)}</span>
+            <div className="flex justify-between items-center gap-3">
+              {canEditTax ? (
+                <label className="flex items-center gap-2 text-neutral-600 font-semibold cursor-pointer">
+                  <input type="checkbox" disabled={savingTax} checked={totals.rated ? totals.vatRate > 0 : Number(po.tax) > 0}
+                    onChange={e => saveTax({ vat_rate: e.target.checked ? VAT_RATE : 0 })} />
+                  Add {VAT_RATE}% VAT
+                </label>
+              ) : <span className="text-neutral-500">{totals.vatLabel}</span>}
+              <span className="text-neutral-600">+ EGP {fmt(po.tax)}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-neutral-500">Withholding Tax</span>
-              <span className="text-neutral-600">{po.withholding_tax_additive ? '+' : '-'} EGP {fmt(po.withholding_tax)}</span>
+            <div className="flex justify-between items-center gap-3">
+              {canEditTax ? (
+                <select value={po.withholding_type || 'none'} disabled={savingTax}
+                  onChange={e => saveTax({ withholding_type: e.target.value })}
+                  className="px-2 py-1 text-xs border border-neutral-200 rounded-lg outline-none focus:border-primary text-neutral-600 font-semibold">
+                  {WITHHOLDING_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
+              ) : <span className="text-neutral-500">{totals.whtLabel}</span>}
+              <span className="text-neutral-600">{totals.additive ? '+' : '-'} EGP {fmt(po.withholding_tax)}</span>
             </div>
             <div className="flex justify-between text-sm font-extrabold border-t border-neutral-200 pt-2">
               <span className="text-secondary-700">TOTAL</span>

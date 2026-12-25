@@ -9,17 +9,14 @@ import { cleanPrfNumber } from '../services/prfService'
 import { ageLabel } from '../components/procurement/prfListUi'
 import MasterListTabs from '../components/procurement/MasterListTabs'
 import { exportMasterList } from '../utils/exportMasterList'
+import { poTotals } from '../utils/poTax'
 
 const fmtShort = d => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 const money = n => Number(n || 0).toLocaleString('en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const numKey = s => (s || '~~~~').replace(/(\d+)/g, (_, d) => d.padStart(6, '0'))
 
-// Same total as the PO page: items + tax ± withholding tax.
-function poTotal(po) {
-  const subtotal = (po.items ?? []).reduce((s, it) => s + Number(it.total || 0), 0)
-  const wht = Number(po.withholding_tax || 0)
-  return subtotal + Number(po.tax || 0) + (po.withholding_tax_additive ? wht : -wht)
-}
+// Same total as the PO page: items + VAT ± withholding tax.
+const poTotal = (po) => poTotals(po).total
 
 const inApproval = po => String(po.approval_status || '').startsWith('pending')
 const supplierOf = po => po.selected_quotation?.supplier?.company_name || po.vendor || '—'

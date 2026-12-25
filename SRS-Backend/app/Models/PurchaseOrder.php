@@ -20,7 +20,10 @@ class PurchaseOrder extends Model
         'vendor_contact',
         'vendor_phone_email',
         'tax',
+        'vat_rate',
         'withholding_tax',
+        'withholding_type',
+        'withholding_rate',
         'withholding_tax_additive',
         'delivery_terms',
         'delivery_period',
@@ -49,6 +52,8 @@ class PurchaseOrder extends Model
         'tax'             => 'float',
         'withholding_tax' => 'float',
         'withholding_tax_additive' => 'boolean',
+        'vat_rate'        => 'float',
+        'withholding_rate' => 'float',
         'sole_supplier'    => 'boolean',
         'direct_order'     => 'boolean',
         'paid_at'         => 'datetime',
@@ -128,6 +133,41 @@ class PurchaseOrder extends Model
     public function budgetPlan()
     {
         return $this->belongsTo(ProcurementBudgetPlan::class, 'budget_plan_id');
+    }
+
+    /** VAT added to every PO unless it is switched off. */
+    public const VAT_RATE = 14;
+
+    /** Egyptian withholding tax (deducted from the subtotal before VAT). */
+    public const WITHHOLDING_RATES = [
+        'none'     => 0,
+        'supplies' => 1,
+        'services' => 3,
+    ];
+
+    /**
+     * VAT and withholding amounts from the item subtotal.
+     * Returns [tax, withholding_tax] rounded to 2 decimals.
+     */
+    public static function taxAmounts(float $subtotal, float $vatRate, string $withholdingType): array
+    {
+        $whtRate = self::WITHHOLDING_RATES[$withholdingType] ?? 0;
+
+        return [round($subtotal * $vatRate / 100, 2), round($subtotal * $whtRate / 100, 2)];
+    }
+
+    /** Recompute the stored amounts of a PO that uses the rate choices. */
+    public function refreshTaxAmounts(): void
+    {
+        if ($this->vat_rate === null) {
+            return;
+        }
+        [$tax, $withholding] = self::taxAmounts(
+            (float) $this->items()->sum('total'),
+            (float) $this->vat_rate,
+            $this->withholding_type ?: 'none',
+        );
+        $this->update(['tax' => $tax, 'withholding_tax' => $withholding, 'withholding_tax_additive' => false]);
     }
 
     /**

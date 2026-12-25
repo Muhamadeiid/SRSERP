@@ -4,6 +4,7 @@ import { Loader2, Trash2, Plus, CheckCircle, X, ArrowLeft, FileText } from 'luci
 import { getPrf } from '../services/prfService'
 import { createPo } from '../services/poService'
 import { getBudgets, getQuotations, getSuppliers } from '../services/procurementRegistryService'
+import { VAT_RATE, WITHHOLDING_TYPES, taxAmounts } from '../utils/poTax'
 
 const today = () => new Date().toISOString().slice(0, 10)
 const INPUT = 'w-full px-3 py-2 text-sm bg-white border border-neutral-200 rounded-lg outline-none focus:border-primary transition-colors'
@@ -38,8 +39,8 @@ export default function PoNewPage() {
     payment_terms:    '100% After Received',
     receipt_location: 'Company Warehouse',
     comments:         'Banking Transfer',
-    tax:              '',
-    apply_withholding_tax: false,
+    vat_on:           true,
+    withholding_type: 'none',
     items:            [],
     selected_quotation_id: '',
     sole_supplier: false,
@@ -135,9 +136,7 @@ export default function PoNewPage() {
 
   // ── Totals ───────────────────────────────────────────────────────────────
   const subtotal        = form.items.reduce((s, it) => s + (parseFloat(it.qty) || 0) * (parseFloat(it.unit_price) || 0), 0)
-  const taxAmt          = parseFloat(form.tax)             || 0
-  const withholdingAmt  = form.apply_withholding_tax ? Math.round(subtotal * 14) / 100 : 0
-  const grandTotal      = subtotal + taxAmt + withholdingAmt
+  const { vat: vatAmt, wht: withholdingAmt, total: grandTotal } = taxAmounts(subtotal, form.vat_on, form.withholding_type)
 
   // ── Submit ───────────────────────────────────────────────────────────────
   const submit = async (e) => {
@@ -156,9 +155,8 @@ export default function PoNewPage() {
         category:         form.category,
         vendor:           form.vendor,
         supplier_id:      form.supplier_id ? Number(form.supplier_id) : null,
-        tax:              parseFloat(form.tax)             || 0,
-        withholding_tax:  withholdingAmt,
-        withholding_tax_additive: form.apply_withholding_tax,
+        vat_rate:         form.vat_on ? VAT_RATE : 0,
+        withholding_type: form.withholding_type,
         delivery_terms:   form.delivery_terms,
         delivery_period:  form.delivery_period,
         payment_terms:    form.payment_terms,
@@ -390,19 +388,20 @@ export default function PoNewPage() {
                   <span className="font-semibold text-secondary-700">EGP {fmt(subtotal)}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs gap-4">
-                  <span className="text-neutral-500 whitespace-nowrap">TAX (EGP)</span>
-                  <input type="number" min="0" step="0.01" value={form.tax}
-                    onChange={e => set('tax', e.target.value)}
-                    placeholder="0.00"
-                    className="w-32 px-2 py-1 text-xs text-right border border-neutral-200 rounded-lg outline-none focus:border-primary" />
+                  <label className="flex items-center gap-2 text-neutral-600 font-semibold cursor-pointer">
+                    <input type="checkbox" checked={form.vat_on}
+                      onChange={e => set('vat_on', e.target.checked)} />
+                    Add {VAT_RATE}% VAT
+                  </label>
+                  <span className="w-32 text-right font-semibold text-secondary-700">+ EGP {fmt(vatAmt)}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs gap-4">
-                  <label className="flex items-center gap-2 text-neutral-600 font-semibold cursor-pointer">
-                    <input type="checkbox" checked={form.apply_withholding_tax}
-                      onChange={e => set('apply_withholding_tax', e.target.checked)} />
-                    Add 14% Withholding Tax
-                  </label>
-                  <span className="w-32 text-right font-semibold text-secondary-700">EGP {fmt(withholdingAmt)}</span>
+                  <select value={form.withholding_type} onChange={e => set('withholding_type', e.target.value)}
+                    title="Withholding tax (deducted from the subtotal)"
+                    className="px-2 py-1 text-xs border border-neutral-200 rounded-lg outline-none focus:border-primary text-neutral-600 font-semibold">
+                    {WITHHOLDING_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  </select>
+                  <span className="w-32 text-right font-semibold text-secondary-700">- EGP {fmt(withholdingAmt)}</span>
                 </div>
                 <div className="flex items-center justify-between text-sm font-extrabold border-t border-neutral-200 pt-2">
                   <span className="text-secondary-700">TOTAL</span>
