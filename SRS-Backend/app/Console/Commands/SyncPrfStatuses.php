@@ -26,7 +26,7 @@ class SyncPrfStatuses extends Command
         Prf::query()->whereIn('status', ['approved', 'completed', 'closed'])->orderBy('id')
             ->each(function (Prf $prf) use ($dry, &$rows) {
                 $s = PrfProgress::summary($prf);
-                $to = ! $s['all_on_po'] ? 'approved' : ($s['all_received'] ? 'closed' : 'completed');
+                $to = PrfProgress::target($prf, $s);
                 if ($to !== $prf->status) {
                     $rows[] = [$prf->prf_number, $prf->status, $to, "{$s['items_with_po']}/{$s['items']}", "{$s['received_qty']}/{$s['ordered_qty']}"];
                 }

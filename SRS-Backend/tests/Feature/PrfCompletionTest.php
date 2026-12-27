@@ -103,6 +103,19 @@ class PrfCompletionTest extends TestCase
         $this->assertSame('approved', $prf->fresh()->status);
     }
 
+    public function test_prfs_that_never_had_a_po_keep_their_status(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+        [$closed] = $this->prfWithItems(1, 'closed');
+        [$completed] = $this->prfWithItems(1, 'completed');
+
+        $this->artisan('prf:sync-status')->assertSuccessful();
+        \App\Services\PrfProgress::sync($closed);
+
+        $this->assertSame('closed', $closed->fresh()->status);
+        $this->assertSame('completed', $completed->fresh()->status);
+    }
+
     public function test_completed_prfs_show_in_the_list_filter(): void
     {
         Sanctum::actingAs($this->user('admin'));

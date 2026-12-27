@@ -85,7 +85,7 @@ class PrfProgress
 
         $s = self::summary($prf);
         self::syncPurchaseOrders($s['po_done']);
-        $to = ! $s['all_on_po'] ? 'approved' : ($s['all_received'] ? 'closed' : 'completed');
+        $to = self::target($prf, $s);
         $from = $prf->status;
         if ($to === $from) {
             return $from;
@@ -127,6 +127,16 @@ class PrfProgress
         }
 
         return $to;
+    }
+
+    /** The status the POs and IGIs call for; a PRF that never had a PO keeps its own. */
+    public static function target(Prf $prf, array $summary): string
+    {
+        if (! $prf->purchaseOrders()->exists()) {
+            return $prf->status;
+        }
+
+        return ! $summary['all_on_po'] ? 'approved' : ($summary['all_received'] ? 'closed' : 'completed');
     }
 
     /**
