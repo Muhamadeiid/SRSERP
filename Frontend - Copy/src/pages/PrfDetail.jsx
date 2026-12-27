@@ -445,7 +445,7 @@ export default function PrfDetail() {
                   }`}>
                     {selected && <Check className="w-3 h-3" />}
                   </span>
-                  <span>{custom ? `Others: ${custom}` : cat}</span>
+                  <span>{custom || cat}</span>
                 </div>
               )
             })}

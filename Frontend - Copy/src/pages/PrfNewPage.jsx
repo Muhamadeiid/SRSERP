@@ -321,7 +321,8 @@ export default function PrfNewPage() {
                 }`}>
                 <input type="checkbox" checked={form.material_category.includes(cat)}
                   onChange={() => toggleCat(cat)} className="w-3.5 h-3.5 accent-primary" />
-                {cat}
+                {/* The typed name takes the place of "Others". */}
+                {cat === 'Others' && form.material_category.includes(cat) && otherCategory.trim() ? otherCategory.trim() : cat}
               </label>
             ))}
           </div>
