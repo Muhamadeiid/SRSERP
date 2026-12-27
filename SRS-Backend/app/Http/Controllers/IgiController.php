@@ -9,6 +9,7 @@ use App\Models\ProcurementSupplier;
 use App\Models\IncomingGoodsInspectionApproval;
 use App\Models\Notification;
 use App\Models\User;
+use App\Services\PrfProgress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -380,6 +381,8 @@ class IgiController extends Controller
                 if($stage['next']==='approved') $this->incrementSupplierDelivery($igi);
                 $this->notifyNextIgiStage($igi, $stage['next']);
             }
+            // An approved IGI can close the PRF once everything is received.
+            PrfProgress::sync($igi->po?->prf, $user->id);
             return response()->json(['success'=>true,'data'=>$igi->fresh(['creator:id,name,role','po.prf.requester:id,name,e_signature','items','approvals.approver:id,name,role,department,e_signature'])]);
         });
     }

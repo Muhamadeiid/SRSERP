@@ -3,11 +3,11 @@ import { useSelector } from 'react-redux'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   Loader2, X, Check, Printer, ArrowLeft, FileText, MessageSquare,
-  CheckCircle, XCircle, Clock, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck, PackageCheck, CalendarClock, Copy,
+  CheckCircle, XCircle, Clock, Pencil, Ban, Trash2, History, CalendarClock, Copy,
 } from 'lucide-react'
 import {
-  getPrf, approvePrf, rejectPrf, reschedulePrf, updatePrfNumber, cancelPrf, deletePrf, completePrf, closePrf, reopenPrf,
-  updatePrfEhsRequirements, PRF_COMPLETE_ROLES,
+  getPrf, approvePrf, rejectPrf, reschedulePrf, updatePrfNumber, cancelPrf, deletePrf,
+  updatePrfEhsRequirements,
   PRF_STATUS_LABELS, PRF_STATUS_STYLES, MATERIAL_CATEGORIES, canActOnStage, cleanPrfNumber,
 } from '../services/prfService'
 import { getQuotations, getSuppliers } from '../services/procurementRegistryService'
@@ -24,6 +24,8 @@ const STAGE_LABEL = {
   ehs_manager:   'EHS Manager',
   depot_manager: 'Depot Manager',
 }
+
+const fmtQty = n => Number(n || 0).toLocaleString('en-EG', { maximumFractionDigits: 3 })
 
 export default function PrfDetail() {
   const { id }   = useParams()
@@ -67,15 +69,12 @@ export default function PrfDetail() {
   const isApproved       = prf?.status === 'approved'
   const isCompleted      = prf?.status === 'completed'
   const isClosed         = prf?.status === 'closed'
-  const canComplete      = PRF_COMPLETE_ROLES.includes(user?.role)
   const isProcurementUser = ['procurement', 'purchasing', 'depot_manager', 'admin'].includes(user?.role)
   const backPath         = ['admin', 'depot_manager', 'material_controller', 'procurement'].includes(user?.role) ? '/procurement' : '/purchase-requests'
   const canCreatePO      = isApproved && user?.role === 'admin'
   // A PRF split across item quotations gets one PO per quotation (shown in
   // the Quotations panel); the single PO buttons are for the older flow.
   const hasItemQuotes    = quotations.some(q => (q.items ?? []).length > 0)
-  const quotedItemCount  = new Set(quotations.flatMap(q => (q.items ?? []).map(i => Number(i.prf_item_id)))).size
-  const allItemsQuoted   = hasItemQuotes && quotedItemCount >= (prf?.items?.length ?? 0)
   const hasLinkedPO      = !!prf?.purchase_order && !hasItemQuotes
   const requesterCanModify = String(prf?.requested_by) === String(user?.id)
     && prf?.status === 'pending_material' && (prf?.approvals ?? []).length === 0
@@ -174,26 +173,6 @@ export default function PrfDetail() {
       setPrf(res?.data ?? null)
     } catch (e) {
       alert(e.message || 'Failed to cancel purchase request')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const changeCompletion = async (action) => {
-    const question = {
-      complete: hasLinkedPO
-        ? 'Mark this PRF as Completed? Do this once its purchase order is approved.'
-        : 'This PRF has no purchase order in the system yet. Mark it as Completed anyway?',
-      close: 'Mark this PRF as Closed? Do this once the goods have arrived in the store.',
-      reopen: isClosed ? 'Reopen this PRF? It goes back to Completed.' : 'Reopen this PRF? It goes back to Approved.',
-    }[action]
-    if (!window.confirm(question)) return
-    setBusy(true)
-    try {
-      await ({ complete: completePrf, close: closePrf, reopen: reopenPrf }[action])(id)
-      await load()
-    } catch (e) {
-      alert(e.message || 'Failed to change the PRF status')
     } finally {
       setBusy(false)
     }
@@ -348,24 +327,6 @@ export default function PrfDetail() {
               <FileText className="w-3.5 h-3.5" /> View PO
             </button>
           )}
-          {isApproved && canComplete && (!hasItemQuotes || allItemsQuoted) && (
-            <button onClick={() => changeCompletion('complete')} disabled={busy}
-              className="flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-lg transition-all disabled:opacity-50">
-              <BadgeCheck className="w-3.5 h-3.5" /> Mark as Complete
-            </button>
-          )}
-          {isCompleted && canComplete && (
-            <button onClick={() => changeCompletion('close')} disabled={busy}
-              className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-all disabled:opacity-50">
-              <PackageCheck className="w-3.5 h-3.5" /> Mark as Closed
-            </button>
-          )}
-          {(isCompleted || isClosed) && canComplete && (
-            <button onClick={() => changeCompletion('reopen')} disabled={busy}
-              className="flex items-center gap-2 px-3 py-2 bg-white border border-neutral-200 text-neutral-600 text-xs font-bold rounded-lg hover:bg-neutral-50 disabled:opacity-50">
-              <RotateCcw className="w-3.5 h-3.5" /> Reopen
-            </button>
-          )}
           {canDelete && (
             <button onClick={handleDelete} disabled={busy}
               className="flex items-center gap-2 px-3 py-2 bg-red-50 border border-red-200 text-red-600 text-xs font-bold rounded-lg hover:bg-red-100 disabled:opacity-50">
@@ -408,6 +369,20 @@ export default function PrfDetail() {
           </button>
           {prf.rescheduled_from.reschedule_date ? ` (suggested date ${fmtShort(prf.rescheduled_from.reschedule_date)})` : ''}.
         </p>
+      )}
+
+      {/* Progress: the status follows the POs and IGIs by itself. */}
+      {prf.progress && ['approved', 'completed', 'closed'].includes(prf.status) && (
+        <div className="bg-white rounded-2xl border border-neutral-200 shadow-sm px-5 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+          <span className="font-bold text-secondary-700">Progress</span>
+          <span className={prf.progress.all_on_po ? 'text-green-700 font-semibold' : 'text-neutral-600'}>
+            Items on a PO: <b>{prf.progress.items_with_po} / {prf.progress.items}</b>
+          </span>
+          <span className={prf.progress.all_received ? 'text-green-700 font-semibold' : 'text-neutral-600'}>
+            Received in approved IGIs: <b>{fmtQty(prf.progress.received_qty)} / {fmtQty(prf.progress.ordered_qty)}</b>
+          </span>
+          <span className="text-neutral-400">Completed when every item is on a PO · Closed when everything passes its IGI</span>
+        </div>
       )}
 
       {/* Top info */}

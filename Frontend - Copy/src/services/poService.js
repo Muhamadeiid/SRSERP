@@ -36,6 +36,7 @@ export const PO_STATUS_LABELS = {
   draft:     'Draft',
   issued:    'Issued',
   received:  'Received',
+  completed: 'Completed',
   cancelled: 'Cancelled',
 }
 
@@ -43,5 +44,6 @@ export const PO_STATUS_STYLES = {
   draft:     'bg-neutral-100 text-neutral-600 border-neutral-200',
   issued:    'bg-blue-50    text-blue-700    border-blue-200',
   received:  'bg-green-50   text-green-700   border-green-200',
+  completed: 'bg-emerald-600 text-white border-emerald-600',
   cancelled: 'bg-red-50     text-red-600     border-red-200',
 }

@@ -455,43 +455,10 @@ class ProcurementRegistryController extends Controller
         });
     }
 
-    /**
-     * Approved → Completed once every PRF item is in a quotation, and back to
-     * Approved if a quotation is removed before the PRF is closed.
-     */
+    /** The PRF status follows its POs and IGIs, not its quotations. */
     private function syncQuotedCompletion(Prf $prf, bool $afterRemoval = false): void
     {
-        $itemIds = $prf->items()->pluck('id');
-        $quoted = ProcurementQuotationItem::whereIn('prf_item_id', $itemIds)->count();
-        $allQuoted = $itemIds->isNotEmpty() && $quoted >= $itemIds->count();
-        $user = auth()->user();
-
-        if ($allQuoted && $prf->status === 'approved') {
-            $prf->update(['status' => 'completed', 'completed_at' => now(), 'completed_by' => $user?->id]);
-            PrfActivity::create([
-                'prf_id' => $prf->id,
-                'actor_id' => $user?->id,
-                'action' => 'completed',
-                'changes' => ['fields' => ['status' => ['from' => 'approved', 'to' => 'completed']], 'reason' => 'All items quoted'],
-            ]);
-            if ($prf->requested_by && $prf->requested_by !== $user?->id) {
-                Notification::notifyUser(
-                    $prf->requested_by,
-                    'prf_completed',
-                    "PRF Completed — {$prf->prf_number}",
-                    'All items of your purchase request now have a supplier quotation.',
-                    ['prf_id' => $prf->id, 'path' => "/purchase-request/{$prf->id}"],
-                );
-            }
-        } elseif ($afterRemoval && !$allQuoted && $prf->status === 'completed') {
-            $prf->update(['status' => 'approved', 'completed_at' => null, 'completed_by' => null]);
-            PrfActivity::create([
-                'prf_id' => $prf->id,
-                'actor_id' => $user?->id,
-                'action' => 'reopened',
-                'changes' => ['fields' => ['status' => ['from' => 'completed', 'to' => 'approved']], 'reason' => 'A quotation was removed'],
-            ]);
-        }
+        \App\Services\PrfProgress::sync($prf, auth()->id());
     }
 
     public function budgets(): JsonResponse

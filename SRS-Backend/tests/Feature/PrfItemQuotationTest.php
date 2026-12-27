@@ -52,7 +52,7 @@ class PrfItemQuotationTest extends TestCase
         $this->assertSame(1, $response->json('pagination.current_page'));
     }
 
-    public function test_a_prf_split_across_quotations_gets_one_po_each_and_completes_when_all_items_are_quoted(): void
+    public function test_a_prf_split_across_quotations_gets_one_po_each_and_completes_when_every_item_is_on_a_po(): void
     {
         [$prf, $items] = $this->prfWithItems(3);
         $supplierA = $this->supplier();
@@ -83,21 +83,22 @@ class PrfItemQuotationTest extends TestCase
             'items' => [['prf_item_id' => $items[1]->id, 'unit_price' => 1]],
         ])->assertStatus(422);
 
-        // Manual Complete is blocked while an item still has no quotation.
+        // Manual Complete does nothing: the status follows the POs.
         $this->postJson("/api/procurement/prfs/{$prf->id}/complete")->assertStatus(422);
 
-        // Second quotation with the last item → PRF completes itself.
+        // Every item quoted: still Approved until every item is on a PO.
         $q2 = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
             'supplier_id' => $supplierB->id,
             'received_date' => now()->toDateString(),
             'items' => [['prf_item_id' => $items[2]->id, 'unit_price' => 7]],
-        ])->assertCreated()->assertJsonPath('prf_status', 'completed')->json('data');
-        $this->assertSame('completed', $prf->fresh()->status);
+        ])->assertCreated()->assertJsonPath('prf_status', 'approved')->json('data');
 
-        // Each quotation becomes its own PO, even though the PRF is Completed.
+        // Each quotation becomes its own PO; the last one completes the PRF.
         Sanctum::actingAs($this->user('admin'));
         $po1 = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q1))->assertCreated()->json('data');
+        $this->assertSame('approved', $prf->fresh()->status);
         $po2 = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q2))->assertCreated()->json('data');
+        $this->assertSame('completed', $prf->fresh()->status);
         $this->assertNotSame($po1['po_number'], $po2['po_number']);
         $this->assertCount(2, $po1['items']);
         $this->assertCount(1, $po2['items']);
@@ -117,7 +118,7 @@ class PrfItemQuotationTest extends TestCase
         $this->assertCount(2, $rows);
     }
 
-    public function test_removing_a_quotation_reopens_a_completed_prf(): void
+    public function test_a_quotation_without_a_po_can_be_removed_and_the_prf_stays_approved(): void
     {
         [$prf, $items] = $this->prfWithItems(1);
         Sanctum::actingAs($this->user('admin'));
@@ -126,7 +127,7 @@ class PrfItemQuotationTest extends TestCase
             'supplier_id' => $this->supplier()->id,
             'received_date' => now()->toDateString(),
             'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
-        ])->assertCreated()->assertJsonPath('prf_status', 'completed')->json('data');
+        ])->assertCreated()->assertJsonPath('prf_status', 'approved')->json('data');
 
         $this->deleteJson("/api/procurement/prfs/{$prf->id}/quotations/{$q['id']}")
             ->assertOk()->assertJsonPath('prf_status', 'approved');
@@ -232,10 +233,13 @@ class PrfItemQuotationTest extends TestCase
         $seq = fn (string $number) => (int) substr($number, -4);
         $this->assertSame($seq($po1['po_number']) + 1, $seq($po2['po_number']));
 
-        // Cancelling PO 1 cancels only that PO; the PRF and PO 2 are untouched.
+        $this->assertSame('completed', $prf->fresh()->status);
+
+        // Cancelling PO 1 cancels only that PO; item 1 has no PO now, so the
+        // PRF goes back to Approved (not cancelled), and PO 2 is untouched.
         $this->putJson("/api/procurement/pos/{$po1['id']}", ['status' => 'cancelled'])
             ->assertOk()->assertJsonPath('data.po_number', $po1['po_number'] . '-VOID');
-        $this->assertSame('completed', $prf->fresh()->status);
+        $this->assertSame('approved', $prf->fresh()->status);
         $this->assertStringNotContainsString('VOID', $prf->fresh()->prf_number);
         $this->assertSame($po2['po_number'], \App\Models\PurchaseOrder::find($po2['id'])->po_number);
 

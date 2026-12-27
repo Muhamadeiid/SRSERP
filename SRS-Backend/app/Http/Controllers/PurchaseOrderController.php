@@ -6,6 +6,7 @@ use App\Models\Prf;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseOrderApproval;
+use App\Services\PrfProgress;
 use App\Models\ProcurementQuotation;
 use App\Models\ProcurementSupplier;
 use App\Models\ProcurementBudgetPlan;
@@ -272,6 +273,7 @@ class PurchaseOrderController extends Controller
             }
 
             $po->refreshTaxAmounts();
+            PrfProgress::sync($prf, auth()->id());
 
             return response()->json([
                 'success' => true,
@@ -369,7 +371,7 @@ class PurchaseOrderController extends Controller
         if (isset($data['status']) && $data['status'] !== $po->status) {
             $allowedTransition = match ($data['status']) {
                 // A received PO has goods in the store; it cannot be cancelled.
-                'cancelled' => $po->status !== 'received',
+                'cancelled' => !in_array($po->status, ['received', 'completed'], true),
                 'issued' => $po->approval_status === 'approved',
                 'received' => $po->status === 'issued' && $po->approval_status === 'approved' && $po->dispatched_at,
                 'draft' => in_array($po->approval_status, ['draft', 'rejected'], true),
@@ -380,7 +382,7 @@ class PurchaseOrderController extends Controller
             }
         }
         if (($data['payment_status'] ?? null) === 'paid') {
-            if ($po->status !== 'received') {
+            if (!in_array($po->status, ['received', 'completed'], true)) {
                 return response()->json(['message' => 'Payment can only be completed after the PO is received'], 422);
             }
             if (empty($data['payment_method']) || empty($data['payment_reference'])) {
@@ -502,6 +504,9 @@ class PurchaseOrderController extends Controller
                     ]);
                 }
             }
+
+            // A cancelled PO or changed items can move the PRF back or forward.
+            PrfProgress::sync($po->prf, auth()->id());
 
             return response()->json([
                 'success' => true,

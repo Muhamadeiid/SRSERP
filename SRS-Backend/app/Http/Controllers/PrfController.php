@@ -161,6 +161,9 @@ class PrfController extends Controller
             'resubmission:id,prf_number,rescheduled_from_id,status',
         ]);
 
+        // How far the PRF is: items on a PO and quantity received in approved IGIs.
+        $prf->setAttribute('progress', \App\Services\PrfProgress::summary($prf));
+
         // A signature can be saved on the user account (by its owner) or on the
         // linked employee record (by HR). Fall back to the employee record so the
         // printed form shows the e-signature instead of just the name.
@@ -539,111 +542,42 @@ class PrfController extends Controller
     /** Roles that move an approved PRF on to Completed and then Closed. */
     private const COMPLETE_ROLES = ['admin', 'depot_manager', 'procurement'];
 
-    // POST /procurement/prfs/{prf}/complete — Approved → Completed (the PO is approved)
+    // Completed / Closed follow the POs and IGIs by themselves (decided
+    // 2026-12-27), so these endpoints only re-check the status.
     public function complete(Prf $prf): JsonResponse
     {
-        return $this->changeCompletion($prf, ['approved' => 'completed'], 'This PRF must be fully approved before it can be completed');
+        return $this->automaticStatus($prf);
     }
 
-    // POST /procurement/prfs/{prf}/close — Completed → Closed (the goods reached the store)
     public function close(Prf $prf): JsonResponse
     {
-        return $this->changeCompletion($prf, ['completed' => 'closed'], 'Only a completed PRF can be closed');
+        return $this->automaticStatus($prf);
+    }
+
+    private function automaticStatus(Prf $prf): JsonResponse
+    {
+        abort_unless(in_array(auth()->user()->role, self::COMPLETE_ROLES, true), 403);
+        $status = DB::transaction(fn () => \App\Services\PrfProgress::sync($prf, auth()->id()));
+
+        return response()->json([
+            'message' => 'The PRF status is set automatically: Completed when every item is on a PO, Closed when every PO item is received in an approved IGI.',
+            'status' => $status,
+        ], 422);
     }
 
     public function setIgiConfirmation(Request $request, Prf $prf): JsonResponse
     {
-        $user = auth()->user();
-        abort_unless(in_array($user->role, ['admin', 'depot_manager', 'procurement', 'purchasing'], true), 403);
-        $confirmed = $request->validate(['confirmed' => 'required|boolean'])['confirmed'];
+        // IGI done is set by PrfProgress when the last item passes its IGI.
+        abort_unless(in_array(auth()->user()->role, ['admin', 'depot_manager', 'procurement', 'purchasing'], true), 403);
 
-        return DB::transaction(function () use ($prf, $user, $confirmed) {
-            $lockedPrf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
-            if ($lockedPrf->status !== 'closed') {
-                return response()->json(['message' => 'Only a closed PRF can be marked as IGI done.'], 422);
-            }
-            $wasConfirmed = $lockedPrf->igi_confirmed_at !== null;
-            if ($wasConfirmed !== (bool) $confirmed) {
-                $lockedPrf->update([
-                    'igi_confirmed_at' => $confirmed ? now() : null,
-                    'igi_confirmed_by' => $confirmed ? $user->id : null,
-                ]);
-                PrfActivity::create([
-                    'prf_id' => $lockedPrf->id,
-                    'actor_id' => $user->id,
-                    'action' => $confirmed ? 'igi_confirmed' : 'igi_unconfirmed',
-                    'changes' => ['fields' => ['igi_confirmed' => ['from' => $wasConfirmed, 'to' => (bool) $confirmed]]],
-                ]);
-            }
-            return response()->json(['success' => true, 'data' => $lockedPrf->fresh()]);
-        });
+        return response()->json(['message' => 'IGI done is set automatically when the PRF closes.'], 422);
     }
 
     // POST /procurement/prfs/{prf}/reopen — one step back, for a mistake:
     // Closed → Completed, Completed → Approved
     public function reopen(Prf $prf): JsonResponse
     {
-        return $this->changeCompletion($prf, ['closed' => 'completed', 'completed' => 'approved'], 'Only a completed or closed PRF can be reopened');
-    }
-
-    /** @param array<string,string> $moves current status => new status */
-    private function changeCompletion(Prf $prf, array $moves, string $wrongStatus): JsonResponse
-    {
-        $user = auth()->user();
-        abort_unless(in_array($user->role, self::COMPLETE_ROLES, true), 403, 'Only Procurement, the Depot Manager or an Admin can change this.');
-
-        [$lockedPrf, $to, $forward] = DB::transaction(function () use ($prf, $user, $moves, $wrongStatus) {
-            $lockedPrf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
-            $from = $lockedPrf->status;
-            if (!isset($moves[$from])) {
-                throw ValidationException::withMessages(['status' => $wrongStatus]);
-            }
-            $to = $moves[$from];
-            if ($to === 'completed' && $from === 'approved') {
-                // Split PRFs complete themselves when the last item is quoted;
-                // block a manual Complete while some items still have no quotation.
-                $itemIds = $lockedPrf->items()->pluck('id');
-                $quoted = \App\Models\ProcurementQuotationItem::whereIn('prf_item_id', $itemIds)->count();
-                if ($quoted > 0 && $quoted < $itemIds->count()) {
-                    throw ValidationException::withMessages(['status' => 'Some items still have no quotation. The PRF completes itself once every item is quoted.']);
-                }
-            }
-            $forward = (['approved' => 'completed', 'completed' => 'closed'][$from] ?? null) === $to;
-
-            $fields = ['status' => $to];
-            if ($to === 'completed' && $forward) {
-                $fields += ['completed_at' => now(), 'completed_by' => $user->id];
-            } elseif ($to === 'approved') {
-                $fields += ['completed_at' => null, 'completed_by' => null];
-            }
-            if ($to === 'closed') {
-                $fields += ['closed_at' => now(), 'closed_by' => $user->id];
-            } elseif ($from === 'closed') {
-                $fields += ['closed_at' => null, 'closed_by' => null];
-            }
-            $lockedPrf->update($fields);
-
-            PrfActivity::create([
-                'prf_id' => $lockedPrf->id,
-                'actor_id' => $user->id,
-                'action' => $forward ? $to : 'reopened',
-                'changes' => ['fields' => ['status' => ['from' => $from, 'to' => $to]]],
-            ]);
-
-            return [$lockedPrf, $to, $forward];
-        });
-
-        if ($forward && $lockedPrf->requested_by !== $user->id) {
-            Notification::notifyUser(
-                $lockedPrf->requested_by,
-                "prf_{$to}",
-                'PRF ' . ucfirst($to) . " — {$lockedPrf->prf_number}",
-                "{$user->name} marked your purchase request as {$to}.",
-                ['prf_id' => $lockedPrf->id, 'path' => "/purchase-request/{$lockedPrf->id}"],
-            );
-        }
-
-        return response()->json(['success' => true, 'data' => $lockedPrf->fresh()]);
+        return $this->automaticStatus($prf);
     }
 
     public function cancel(Prf $prf): JsonResponse

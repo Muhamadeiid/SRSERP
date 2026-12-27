@@ -35,6 +35,7 @@ const TABS = [
   ['draft',     'Draft',       po => po.status === 'draft' && !inApproval(po)],
   ['issued',    'Issued',      po => po.status === 'issued'],
   ['received',  'Received',    po => po.status === 'received'],
+  ['completed', 'Completed',   po => po.status === 'completed'],
   ['cancelled', 'Cancelled',   po => po.status === 'cancelled'],
 ]
 

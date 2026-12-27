@@ -1,0 +1,153 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\IgiItem;
+use App\Models\Notification;
+use App\Models\Prf;
+use App\Models\PrfActivity;
+
+/**
+ * The status of an approved PRF follows its POs and IGIs (decided 2026-12-27):
+ *
+ *  - Approved:  some PRF item has no PO yet (cancelled POs don't count).
+ *  - Completed: every PRF item is on a PO.
+ *  - Closed:    every item of those POs is received in approved IGIs.
+ *
+ * Each PO the same way: a received PO turns Completed once all its items are
+ * received in approved IGIs.
+ *
+ * It moves both ways by itself: cancelling a PO or rejecting an IGI takes the
+ * PRF back a step.
+ */
+class PrfProgress
+{
+    private const STATUSES = ['approved', 'completed', 'closed'];
+
+    /** Counts behind the status, for the PRF page. */
+    public static function summary(Prf $prf): array
+    {
+        $itemIds = $prf->items()->pluck('id');
+        $pos = $prf->purchaseOrders()->where('status', '!=', 'cancelled')->with('items:id,po_id,prf_item_id,qty')->get();
+        $poItems = $pos->flatMap->items;
+
+        // A PO line without a PRF item link (POs from before the link) covers the whole PRF.
+        $wholePrf = $poItems->contains(fn ($item) => $item->prf_item_id === null);
+        $covered = $wholePrf ? $itemIds->count() : $itemIds->intersect($poItems->pluck('prf_item_id'))->count();
+
+        $received = $poItems->isEmpty() ? collect() : IgiItem::query()
+            ->join('incoming_goods_inspections as g', 'g.id', '=', 'igi_items.igi_id')
+            ->where('g.status', 'approved')
+            ->whereIn('igi_items.po_item_id', $poItems->pluck('id'))
+            ->groupBy('igi_items.po_item_id')
+            ->selectRaw('igi_items.po_item_id, SUM(COALESCE(igi_items.qty_received, 0)) as qty')
+            ->pluck('qty', 'po_item_id');
+
+        $ordered = $receivedTotal = 0.0;
+        $allReceived = $poItems->isNotEmpty();
+        $poDone = [];
+        foreach ($pos as $po) {
+            $poDone[$po->id] = $po->items->isNotEmpty();
+            foreach ($po->items as $item) {
+                $qty = (float) $item->qty;
+                $got = (float) ($received[$item->id] ?? 0);
+                $ordered += $qty;
+                $receivedTotal += min($qty, $got);
+                if ($got + 0.0001 < $qty) {
+                    $allReceived = false;
+                    $poDone[$po->id] = false;
+                }
+            }
+        }
+
+        return [
+            'items' => $itemIds->count(),
+            'items_with_po' => $covered,
+            'pos' => $pos->count(),
+            'ordered_qty' => round($ordered, 3),
+            'received_qty' => round($receivedTotal, 3),
+            'all_on_po' => $itemIds->isNotEmpty() && $covered >= $itemIds->count(),
+            'all_received' => $allReceived,
+            'po_done' => $poDone,
+        ];
+    }
+
+    /** Work out the status from POs and IGIs and save it if it changed. */
+    public static function sync(?Prf $prf, ?int $actorId = null, string $reason = ''): ?string
+    {
+        if (! $prf) {
+            return null;
+        }
+        $prf = Prf::query()->lockForUpdate()->find($prf->id);
+        if (! $prf || ! in_array($prf->status, self::STATUSES, true)) {
+            return $prf?->status;
+        }
+
+        $s = self::summary($prf);
+        self::syncPurchaseOrders($s['po_done']);
+        $to = ! $s['all_on_po'] ? 'approved' : ($s['all_received'] ? 'closed' : 'completed');
+        $from = $prf->status;
+        if ($to === $from) {
+            return $from;
+        }
+
+        $rank = array_flip(self::STATUSES);
+        $forward = $rank[$to] > $rank[$from];
+        $fields = ['status' => $to];
+        if ($rank[$to] >= 1 && $rank[$from] < 1) {
+            $fields += ['completed_at' => now(), 'completed_by' => $actorId];
+        } elseif ($to === 'approved') {
+            $fields += ['completed_at' => null, 'completed_by' => null];
+        }
+        if ($to === 'closed') {
+            // Closed means every item came in through an approved IGI.
+            $fields += ['closed_at' => now(), 'closed_by' => $actorId, 'igi_confirmed_at' => now(), 'igi_confirmed_by' => $actorId];
+        } elseif ($from === 'closed') {
+            $fields += ['closed_at' => null, 'closed_by' => null, 'igi_confirmed_at' => null, 'igi_confirmed_by' => null];
+        }
+        $prf->update($fields);
+
+        PrfActivity::create([
+            'prf_id' => $prf->id,
+            'actor_id' => $actorId,
+            'action' => $forward ? $to : 'reopened',
+            'changes' => ['fields' => ['status' => ['from' => $from, 'to' => $to]], 'reason' => $reason ?: self::reason($to)],
+        ]);
+
+        if ($forward && $prf->requested_by && $prf->requested_by !== $actorId) {
+            Notification::notifyUser(
+                $prf->requested_by,
+                "prf_{$to}",
+                'PRF ' . ucfirst($to) . " — {$prf->prf_number}",
+                $to === 'closed'
+                    ? 'All items of your purchase request were received and passed inspection (IGI).'
+                    : 'All items of your purchase request are now on a purchase order.',
+                ['prf_id' => $prf->id, 'path' => "/purchase-request/{$prf->id}"],
+            );
+        }
+
+        return $to;
+    }
+
+    /**
+     * A received PO turns Completed once all its items are in approved IGIs,
+     * and goes back to Received if that stops being true.
+     */
+    private static function syncPurchaseOrders(array $poDone): void
+    {
+        foreach ($poDone as $poId => $done) {
+            \App\Models\PurchaseOrder::whereKey($poId)
+                ->where('status', $done ? 'received' : 'completed')
+                ->update(['status' => $done ? 'completed' : 'received']);
+        }
+    }
+
+    private static function reason(string $to): string
+    {
+        return [
+            'approved' => 'Some items have no purchase order',
+            'completed' => 'Every item is on a purchase order',
+            'closed' => 'Every item was received in an approved IGI',
+        ][$to];
+    }
+}

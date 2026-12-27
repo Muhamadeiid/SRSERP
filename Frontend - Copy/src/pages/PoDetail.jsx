@@ -375,7 +375,7 @@ export default function PoDetail() {
       </div>
 
       {/* Status actions */}
-      {(canEdit || canApproveStage) && po.status !== 'cancelled' && po.status !== 'received' && (
+      {(canEdit || canApproveStage) && !['cancelled', 'received', 'completed'].includes(po.status) && (
         <div className="bg-white rounded-2xl border border-neutral-100 p-5 flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs font-bold text-secondary-700">Update Status</p>
           <div className="flex gap-2 flex-wrap">
@@ -419,7 +419,7 @@ export default function PoDetail() {
         </div>
       )}
 
-      {canEdit && po.status === 'received' && po.payment_status !== 'paid' && (
+      {canEdit && ['received', 'completed'].includes(po.status) && po.payment_status !== 'paid' && (
         <div className="bg-white rounded-2xl border border-neutral-100 p-5 flex flex-wrap items-center justify-between gap-4">
           <div><p className="text-xs font-bold text-secondary-700">Supplier Payment</p><p className="text-[10px] text-neutral-400 mt-1">Record the agreed payment method and transaction reference.</p></div>
           <button onClick={() => setPaymentForm({payment_method:'bank_transfer',payment_reference:''})} className="px-4 py-2 text-xs font-bold text-white bg-primary rounded-lg">Record Payment</button>
