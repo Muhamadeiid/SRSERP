@@ -427,7 +427,10 @@ export default function PrfDetail() {
           <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-wide mb-2">All Material Categories</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             {MATERIAL_CATEGORIES.map(cat => {
-              const selected = Array.isArray(prf.material_category) && prf.material_category.includes(cat)
+              const chosen = Array.isArray(prf.material_category) ? prf.material_category : []
+              // A typed category is saved by its own name and ticks "Others".
+              const custom = cat === 'Others' ? chosen.find(c => !MATERIAL_CATEGORIES.includes(c)) : null
+              const selected = chosen.includes(cat) || Boolean(custom)
               return (
                 <div
                   key={cat}
@@ -442,7 +445,7 @@ export default function PrfDetail() {
                   }`}>
                     {selected && <Check className="w-3 h-3" />}
                   </span>
-                  <span>{cat}</span>
+                  <span>{custom ? `Others: ${custom}` : cat}</span>
                 </div>
               )
             })}
