@@ -55,9 +55,6 @@ class PrfCompletionTest extends TestCase
         $po2 = $this->createPo($prf, $q2, $items[1]);
         $this->assertSame('completed', $prf->fresh()->status);
 
-        // Manual buttons no longer move it.
-        $this->postJson("/api/procurement/prfs/{$prf->id}/close")->assertStatus(422);
-        $this->postJson("/api/procurement/prfs/{$prf->id}/reopen")->assertStatus(422);
         $this->postJson("/api/procurement/prfs/{$prf->id}/igi-confirmation", ['confirmed' => true])->assertStatus(422);
         $this->assertSame('completed', $prf->fresh()->status);
 
@@ -91,6 +88,30 @@ class PrfCompletionTest extends TestCase
 
         // A completed PO cannot be cancelled.
         $this->putJson("/api/procurement/pos/{$po2['id']}", ['status' => 'cancelled'])->assertStatus(422);
+    }
+
+    public function test_a_manual_mark_is_never_taken_back_by_the_automatic_status(): void
+    {
+        [$prf, $items] = $this->prfWithItems(2);
+        Sanctum::actingAs($this->user('procurement'));
+        $url = "/api/procurement/prfs/{$prf->id}";
+        $this->postJson("{$url}/close")->assertStatus(422);     // one step at a time
+        $this->postJson("{$url}/complete")->assertOk();
+        $this->postJson("{$url}/close")->assertOk();
+        $this->assertSame('closed', $prf->fresh()->status);
+        $this->postJson("{$url}/reopen")->assertOk();           // a mistake can be undone
+        $this->assertSame('completed', $prf->fresh()->status);
+        $this->assertNull($prf->fresh()->closed_at);
+
+        // A PO on one item only would give Approved: the manual mark stays.
+        PurchaseOrder::create(['prf_id' => $prf->id, 'po_number' => 'POF-T-' . Str::random(8), 'date' => '2026-12-28', 'status' => 'draft', 'created_by' => auth()->id()])
+            ->items()->create(['no' => 1, 'prf_item_id' => $items[0]->id, 'item_description' => 'x', 'qty' => 2, 'unit_price' => 5, 'total' => 10]);
+        \App\Services\PrfProgress::sync($prf->fresh());
+        $this->assertSame('completed', $prf->fresh()->status);
+
+        // The rest follows on a second PO: received in full, it closes by itself.
+        $summary = ['all_on_po' => true, 'all_received' => true];
+        $this->assertSame('closed', \App\Services\PrfProgress::target($prf->fresh(), $summary));
     }
 
     public function test_other_roles_cannot_use_the_status_buttons(): void

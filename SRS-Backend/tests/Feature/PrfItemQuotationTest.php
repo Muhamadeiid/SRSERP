@@ -83,9 +83,6 @@ class PrfItemQuotationTest extends TestCase
             'items' => [['prf_item_id' => $items[1]->id, 'unit_price' => 1]],
         ])->assertStatus(422);
 
-        // Manual Complete does nothing: the status follows the POs.
-        $this->postJson("/api/procurement/prfs/{$prf->id}/complete")->assertStatus(422);
-
         // Every item quoted: still Approved until every item is on a PO.
         $q2 = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
             'supplier_id' => $supplierB->id,

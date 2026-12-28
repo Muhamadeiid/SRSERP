@@ -18,7 +18,8 @@ use App\Models\PrfActivity;
  * received in approved IGIs.
  *
  * It moves both ways by itself: cancelling a PO or rejecting an IGI takes the
- * PRF back a step.
+ * PRF back a step. A PRF that somebody marked Completed or Closed by hand can
+ * still move forward, but never goes back by itself (2026-12-28).
  */
 class PrfProgress
 {
@@ -136,7 +137,18 @@ class PrfProgress
             return $prf->status;
         }
 
-        return ! $summary['all_on_po'] ? 'approved' : ($summary['all_received'] ? 'closed' : 'completed');
+        $to = ! $summary['all_on_po'] ? 'approved' : ($summary['all_received'] ? 'closed' : 'completed');
+        $rank = array_flip(self::STATUSES);
+
+        return ($rank[$to] < ($rank[$prf->status] ?? 0) && self::markedByHand($prf)) ? $prf->status : $to;
+    }
+
+    /** Automatic moves always record a reason; a mark made with the buttons has none. */
+    private static function markedByHand(Prf $prf): bool
+    {
+        $last = PrfActivity::where('prf_id', $prf->id)->whereIn('action', ['completed', 'closed', 'reopened'])->latest('id')->first();
+
+        return $last !== null && empty($last->changes['reason']);
     }
 
     /**

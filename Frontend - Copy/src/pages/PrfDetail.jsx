@@ -3,11 +3,11 @@ import { useSelector } from 'react-redux'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   Loader2, X, Check, Printer, ArrowLeft, FileText, MessageSquare,
-  CheckCircle, XCircle, Clock, Pencil, Ban, Trash2, History, CalendarClock, Copy,
+  CheckCircle, XCircle, Clock, Pencil, Ban, Trash2, History, RotateCcw, BadgeCheck, PackageCheck, CalendarClock, Copy,
 } from 'lucide-react'
 import {
-  getPrf, approvePrf, rejectPrf, reschedulePrf, updatePrfNumber, cancelPrf, deletePrf,
-  updatePrfEhsRequirements,
+  getPrf, approvePrf, rejectPrf, reschedulePrf, updatePrfNumber, cancelPrf, deletePrf, completePrf, closePrf, reopenPrf,
+  updatePrfEhsRequirements, PRF_COMPLETE_ROLES,
   PRF_STATUS_LABELS, PRF_STATUS_STYLES, MATERIAL_CATEGORIES, canActOnStage, cleanPrfNumber,
 } from '../services/prfService'
 import { getQuotations, getSuppliers } from '../services/procurementRegistryService'
@@ -69,6 +69,7 @@ export default function PrfDetail() {
   const isApproved       = prf?.status === 'approved'
   const isCompleted      = prf?.status === 'completed'
   const isClosed         = prf?.status === 'closed'
+  const canComplete      = PRF_COMPLETE_ROLES.includes(user?.role)
   const isProcurementUser = ['procurement', 'purchasing', 'depot_manager', 'admin'].includes(user?.role)
   const backPath         = ['admin', 'depot_manager', 'material_controller', 'procurement'].includes(user?.role) ? '/procurement' : '/purchase-requests'
   const canCreatePO      = isApproved && user?.role === 'admin'
@@ -173,6 +174,28 @@ export default function PrfDetail() {
       setPrf(res?.data ?? null)
     } catch (e) {
       alert(e.message || 'Failed to cancel purchase request')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const changeCompletion = async (action) => {
+    const question = {
+      complete: prf.progress?.all_on_po
+        ? 'Mark this PRF as Completed?'
+        : 'Some items are not on a purchase order in the system. Mark this PRF as Completed anyway?',
+      close: prf.progress?.all_received
+        ? 'Mark this PRF as Closed?'
+        : 'Not everything is received in approved IGIs in the system. Mark this PRF as Closed anyway?',
+      reopen: isClosed ? 'Reopen this PRF? It goes back to Completed.' : 'Reopen this PRF? It goes back to Approved.',
+    }[action]
+    if (!window.confirm(question)) return
+    setBusy(true)
+    try {
+      await ({ complete: completePrf, close: closePrf, reopen: reopenPrf }[action])(id)
+      await load()
+    } catch (e) {
+      alert(e.message || 'Failed to change the PRF status')
     } finally {
       setBusy(false)
     }
@@ -325,6 +348,24 @@ export default function PrfDetail() {
             <button onClick={() => navigate(`/purchase-order/${prf.purchase_order.id}`)}
               className="flex items-center gap-2 px-4 py-2 bg-white border border-neutral-200 text-secondary text-xs font-bold rounded-lg hover:bg-neutral-50 transition-all">
               <FileText className="w-3.5 h-3.5" /> View PO
+            </button>
+          )}
+          {isApproved && canComplete && (
+            <button onClick={() => changeCompletion('complete')} disabled={busy}
+              className="flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-lg transition-all disabled:opacity-50">
+              <BadgeCheck className="w-3.5 h-3.5" /> Mark as Completed
+            </button>
+          )}
+          {isCompleted && canComplete && (
+            <button onClick={() => changeCompletion('close')} disabled={busy}
+              className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-all disabled:opacity-50">
+              <PackageCheck className="w-3.5 h-3.5" /> Mark as Closed
+            </button>
+          )}
+          {(isCompleted || isClosed) && canComplete && (
+            <button onClick={() => changeCompletion('reopen')} disabled={busy}
+              className="flex items-center gap-2 px-3 py-2 bg-white border border-neutral-200 text-neutral-600 text-xs font-bold rounded-lg hover:bg-neutral-50 disabled:opacity-50">
+              <RotateCcw className="w-3.5 h-3.5" /> Reopen
             </button>
           )}
           {canDelete && (

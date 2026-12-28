@@ -528,27 +528,69 @@ class PrfController extends Controller
     /** Roles that move an approved PRF on to Completed and then Closed. */
     private const COMPLETE_ROLES = ['admin', 'depot_manager', 'procurement'];
 
-    // Completed / Closed follow the POs and IGIs by themselves (decided
-    // 2026-12-27), so these endpoints only re-check the status.
+    // Completed / Closed follow the POs and IGIs by themselves (2026-12-27).
+    // The manual buttons are back for now (2026-12-28), to finish the PRFs
+    // from before that; PrfProgress never moves a manual mark backwards.
     public function complete(Prf $prf): JsonResponse
     {
-        return $this->automaticStatus($prf);
+        return $this->changeCompletion($prf, ['approved' => 'completed'], 'This PRF must be fully approved before it can be completed');
     }
 
     public function close(Prf $prf): JsonResponse
     {
-        return $this->automaticStatus($prf);
+        return $this->changeCompletion($prf, ['completed' => 'closed'], 'Only a completed PRF can be closed');
     }
 
-    private function automaticStatus(Prf $prf): JsonResponse
+    /** @param array<string,string> $moves current status => new status */
+    private function changeCompletion(Prf $prf, array $moves, string $wrongStatus): JsonResponse
     {
-        abort_unless(in_array(auth()->user()->role, self::COMPLETE_ROLES, true), 403);
-        $status = DB::transaction(fn () => \App\Services\PrfProgress::sync($prf, auth()->id()));
+        $user = auth()->user();
+        abort_unless(in_array($user->role, self::COMPLETE_ROLES, true), 403, 'Only Procurement, the Depot Manager or an Admin can change this.');
 
-        return response()->json([
-            'message' => 'The PRF status is set automatically: Completed when every item is on a PO, Closed when every PO item is received in an approved IGI.',
-            'status' => $status,
-        ], 422);
+        [$lockedPrf, $to, $forward] = DB::transaction(function () use ($prf, $user, $moves, $wrongStatus) {
+            $lockedPrf = Prf::query()->lockForUpdate()->findOrFail($prf->id);
+            $from = $lockedPrf->status;
+            if (!isset($moves[$from])) {
+                throw ValidationException::withMessages(['status' => $wrongStatus]);
+            }
+            $to = $moves[$from];
+            $forward = (['approved' => 'completed', 'completed' => 'closed'][$from] ?? null) === $to;
+
+            $fields = ['status' => $to];
+            if ($to === 'completed' && $forward) {
+                $fields += ['completed_at' => now(), 'completed_by' => $user->id];
+            } elseif ($to === 'approved') {
+                $fields += ['completed_at' => null, 'completed_by' => null];
+            }
+            if ($to === 'closed') {
+                $fields += ['closed_at' => now(), 'closed_by' => $user->id];
+            } elseif ($from === 'closed') {
+                $fields += ['closed_at' => null, 'closed_by' => null, 'igi_confirmed_at' => null, 'igi_confirmed_by' => null];
+            }
+            $lockedPrf->update($fields);
+
+            // No 'reason' here: that is how PrfProgress tells a manual mark.
+            PrfActivity::create([
+                'prf_id' => $lockedPrf->id,
+                'actor_id' => $user->id,
+                'action' => $forward ? $to : 'reopened',
+                'changes' => ['fields' => ['status' => ['from' => $from, 'to' => $to]]],
+            ]);
+
+            return [$lockedPrf, $to, $forward];
+        });
+
+        if ($forward && $lockedPrf->requested_by !== $user->id) {
+            Notification::notifyUser(
+                $lockedPrf->requested_by,
+                "prf_{$to}",
+                'PRF ' . ucfirst($to) . " — {$lockedPrf->prf_number}",
+                "{$user->name} marked your purchase request as {$to}.",
+                ['prf_id' => $lockedPrf->id, 'path' => "/purchase-request/{$lockedPrf->id}"],
+            );
+        }
+
+        return response()->json(['success' => true, 'data' => $lockedPrf->fresh()]);
     }
 
     public function setIgiConfirmation(Request $request, Prf $prf): JsonResponse
@@ -563,7 +605,7 @@ class PrfController extends Controller
     // Closed → Completed, Completed → Approved
     public function reopen(Prf $prf): JsonResponse
     {
-        return $this->automaticStatus($prf);
+        return $this->changeCompletion($prf, ['closed' => 'completed', 'completed' => 'approved'], 'Only a completed or closed PRF can be reopened');
     }
 
     public function cancel(Prf $prf): JsonResponse
