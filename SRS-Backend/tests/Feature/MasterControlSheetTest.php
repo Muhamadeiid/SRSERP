@@ -33,6 +33,10 @@ class MasterControlSheetTest extends TestCase
         ]);
 
         Sanctum::actingAs($admin = $this->user('admin', 'admin'));
+        // No vendor yet: Egypt / Local by default.
+        $row = collect($this->getJson('/api/procurement/master-control')->json('data.rows'))->firstWhere('id', "S{$item->id}")['data'];
+        $this->assertSame(['Egypt', 'Local'], [$row['L'], $row['M']]);
+
         $q = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
             'supplier_id' => $supplier->id, 'received_date' => '2098-01-15',
             'items' => [['prf_item_id' => $item->id, 'unit_price' => 7]],

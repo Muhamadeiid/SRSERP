@@ -152,8 +152,9 @@ class ProcurementMasterController extends Controller
                         'H' => $this->date($prf->date),
                         'I' => $this->date($item->quotation_received_date),
                         'K' => $supplier?->company_name ?? $po?->vendor,
-                        'L' => $origin ?: ($supplier ? 'Egypt' : null),
-                        'M' => $supplier ? ($this->isLocal($origin) ? 'Local' : 'Foreign') : null,
+                        // Egypt / Local unless the vendor is registered with another origin (2026-12-28).
+                        'L' => $this->isLocal($origin) ? 'Egypt' : trim($origin),
+                        'M' => $this->isLocal($origin) ? 'Local' : 'Foreign',
                         'N' => $po?->po_number,
                         'O' => $this->date($po?->date),
                         'P' => $prf->department ?: $this->departmentOf($prf->requester?->department),
@@ -302,7 +303,7 @@ class ProcurementMasterController extends Controller
     private function isLocal(?string $origin): bool
     {
         $o = mb_strtolower(trim((string) $origin));
-        return $o === '' || in_array($o, ['egypt', 'eg', 'local', 'مصر'], true);
+        return $o === '' || in_array($o, ['egypt', 'egyptian', 'eg', 'local', 'مصر'], true);
     }
 
     /** Maps a user department to the sheet's department codes (PM, CM, HM, QC, EHS, HR, INV...). */
