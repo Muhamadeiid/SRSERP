@@ -476,7 +476,7 @@ function ManagerAssignPanel() {
     timer.current = setTimeout(async () => {
       setSearching(true)
       try {
-        const data = await api(`/employees?search=${encodeURIComponent(search)}&limit=10`)
+        const data = await api(`/employees?search=${encodeURIComponent(search)}&limit=10&light=1`)
         setResults(Array.isArray(data) ? data : (data.data ?? []))
       } catch { setResults([]) }
       finally { setSearching(false) }

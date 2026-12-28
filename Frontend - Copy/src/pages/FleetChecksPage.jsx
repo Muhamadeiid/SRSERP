@@ -43,7 +43,7 @@ function InspectorSelect({ value, onChange }) {
     if (q.length < 2) { setResults([]); return }
     const t = setTimeout(async () => {
       try {
-        const res = await getEmployees({ search: q, per_page: 10, category: 'Blue Collar' })
+        const res = await getEmployees({ search: q, per_page: 10, category: 'Blue Collar', light: 1 })
         setResults(res.data ?? [])
         setOpen(true)
       } catch (_) {}

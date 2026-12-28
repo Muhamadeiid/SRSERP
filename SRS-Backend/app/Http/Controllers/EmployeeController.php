@@ -137,7 +137,14 @@ class EmployeeController extends Controller
         $sortDir = $request->get('sort_dir', 'asc');
         $perPage = (int) $request->get('per_page', 12);
 
-        $result = $q->with('directManager:id,name,position,user_id,e_signature')->orderBy($sortBy, $sortDir)->paginate($perPage);
+        // ?light=1 leaves the signature images out; show() returns one employee's.
+        if ($request->boolean('light')) {
+            $q->select(\App\Support\ListColumns::without(new Employee(), ['e_signature']))
+                ->with('directManager:id,name,position,user_id');
+        } else {
+            $q->with('directManager:id,name,position,user_id,e_signature');
+        }
+        $result = $q->orderBy($sortBy, $sortDir)->paginate($perPage);
 
         return response()->json([
             'data'       => $result->items(),

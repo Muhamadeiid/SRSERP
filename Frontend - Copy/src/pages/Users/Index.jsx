@@ -76,6 +76,15 @@ export default function Users() {
     return () => window.removeEventListener('click', close)
   }, [menuOpen])
 
+  // The list says who has a signature; the image itself is read when needed.
+  const hasSignature = u => u.has_signature ?? Boolean(u.e_signature)
+  const openSignature = async u => {
+    try {
+      const { data } = await api.get(`/users/${u.id}/signature`)
+      setSigTarget({ ...u, e_signature: data?.data?.e_signature ?? null })
+    } catch { setError('Could not load the signature. Please try again.') }
+  }
+
   const loadUsers = async () => {
     setLoading(true)
     try { const { data } = await api.get('/users'); setUsers(data) }
@@ -315,9 +324,9 @@ export default function Users() {
                           </ActionBtn>
 
                           <ActionBtn
-                            title={u.e_signature ? 'Signature set — click to update' : 'No signature — click to add'}
-                            onClick={() => setSigTarget(u)}
-                            color={u.e_signature ? 'bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100' : 'text-[#b0b7c9] hover:bg-orange-50 hover:text-orange-500 hover:border-orange-200'}>
+                            title={hasSignature(u) ? 'Signature set — click to update' : 'No signature — click to add'}
+                            onClick={() => openSignature(u)}
+                            color={hasSignature(u) ? 'bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100' : 'text-[#b0b7c9] hover:bg-orange-50 hover:text-orange-500 hover:border-orange-200'}>
                             <Svg d={Icon.sig} cls="w-3.5 h-3.5" />
                           </ActionBtn>
 
@@ -441,7 +450,7 @@ export default function Users() {
         <SignatureModal
           user={sigTarget}
           onClose={() => setSigTarget(null)}
-          onSaved={sig => { setUsers(prev => prev.map(u => u.id === sigTarget.id ? { ...u, e_signature: sig } : u)); setSigTarget(null) }}
+          onSaved={sig => { setUsers(prev => prev.map(u => u.id === sigTarget.id ? { ...u, has_signature: true } : u)); setSigTarget(null) }}
         />
       )}
 
@@ -612,7 +621,7 @@ function LinkEmployeeModal({ user, onClose, onSaved }) {
     timer.current = setTimeout(async () => {
       setLoading(true)
       try {
-        const { data } = await api.get(`/employees?search=${encodeURIComponent(query)}&limit=8`)
+        const { data } = await api.get(`/employees?search=${encodeURIComponent(query)}&limit=8&light=1`)
         setResults(Array.isArray(data) ? data : (data.data ?? []))
       } catch { setResults([]) }
       finally { setLoading(false) }

@@ -130,7 +130,7 @@ export default function SettingsPage() {
       setSearching(true)
       abortRef.current = new AbortController()
       try {
-        const res = await getEmployees({ search, limit: 10 })
+        const res = await getEmployees({ search, limit: 10, light: 1 })
         setSearchResults(res.data ?? [])
       } catch { /* ignore abort */ }
       finally  { setSearching(false) }

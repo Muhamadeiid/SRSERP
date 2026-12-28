@@ -134,7 +134,7 @@ async function enrichOTRData(raw) {
 
   let employees = []
   try {
-    const res = await getEmployees({ per_page: 500 })
+    const res = await getEmployees({ per_page: 500, light: 1 })
     employees = Array.isArray(res?.data?.data) ? res.data.data : Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []
   } catch {
     employees = []
@@ -154,20 +154,29 @@ async function enrichOTRData(raw) {
   const managerIsDepot = directManager?.role === 'depot_manager'
     || directManager?.user?.role === 'depot_manager'
 
+  // The employee list has no signature images; read the one that is needed.
+  const signatureOf = async (person) => {
+    if (person?.e_signature || !person?.id) return person?.e_signature || null
+    try { return (await getEmployee(person.id))?.e_signature || null } catch { return null }
+  }
+  const listManager = signatureParties?.direct_manager || signatureParties?.directManager ? null : directManager
+  const managerSigns = !managerIsDepot && ['manager_approved', 'hr_approved', 'approved'].includes(data.status)
+  const hrSigns = ['hr_approved', 'approved'].includes(data.status)
+
   return {
     ...data,
     manager_is_depot_manager: Boolean(managerIsDepot),
     direct_manager_name: managerIsDepot ? '' : (data.direct_manager_name || directManager?.name || managerApprover?.name || ''),
-    manager_signature: !managerIsDepot && ['manager_approved', 'hr_approved', 'approved'].includes(data.status)
-      ? (directManager?.e_signature || data.manager_signature || raw?.manager_approver?.e_signature || raw?.managerApprover?.e_signature || null)
+    manager_signature: managerSigns
+      ? (directManager?.e_signature || await signatureOf(listManager) || data.manager_signature || raw?.manager_approver?.e_signature || raw?.managerApprover?.e_signature || null)
       : null,
     hr_name: hrParty?.name || data.hr_name || hrEmployee?.name || '',
-    hr_signature: ['hr_approved', 'approved'].includes(data.status)
-      ? (hrParty?.e_signature || data.hr_signature || hrEmployee?.e_signature || null)
+    hr_signature: hrSigns
+      ? (hrParty?.e_signature || data.hr_signature || await signatureOf(hrEmployee))
       : null,
     depot_manager_name: depotParty?.name || data.depot_manager_name || depotEmployee?.name || '',
     depot_signature: data.status === 'approved'
-      ? (depotParty?.e_signature || data.depot_signature || depotEmployee?.e_signature || null)
+      ? (depotParty?.e_signature || data.depot_signature || await signatureOf(depotEmployee))
       : null,
   }
 }

@@ -14,7 +14,12 @@ class UserController extends Controller
 {
     public function index()
     {
-        $users = User::with('manager:id,name,profile_photo_path')->get();
+        // The signature images stay out of the list: signature() returns one.
+        $users = User::with('manager:id,name,profile_photo_path')
+            ->select(\App\Support\ListColumns::without(new User(), ['e_signature']))
+            ->selectRaw("CASE WHEN COALESCE(users.e_signature, '') <> '' THEN 1 ELSE 0 END AS has_signature")
+            ->withCasts(['has_signature' => 'boolean'])
+            ->get();
 
         // Attach the linked employee record (name, position) for each user
         $empByUserId = Employee::active()->whereIn('user_id', $users->pluck('id'))
@@ -310,6 +315,12 @@ class UserController extends Controller
 
         $user->delete();
         return response()->json(['message' => 'User deleted']);
+    }
+
+    /** GET /api/users/{user}/signature */
+    public function signature(User $user)
+    {
+        return response()->json(['success' => true, 'data' => ['e_signature' => $user->e_signature]]);
     }
 
     /**

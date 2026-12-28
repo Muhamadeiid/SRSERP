@@ -54,6 +54,12 @@ class ReleaseNoteController extends Controller
         'activities.user:id,name,role',
     ];
 
+    /** The list: the same people without their signature images. */
+    private static function listRelations(): array
+    {
+        return array_map(fn (string $relation) => str_replace(',e_signature', '', $relation), self::RELATIONS);
+    }
+
     /**
      * Approves, signs, edits any note. Admin, depot manager, the Material
      * Controller role, and the Material Controller employee's user account.
@@ -89,7 +95,7 @@ class ReleaseNoteController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user  = auth()->user();
-        $query = ReleaseNote::with(self::RELATIONS)->orderByDesc('id');
+        $query = ReleaseNote::with(self::listRelations())->orderByDesc('id');
 
         // Overview for the store team; engineers only see the ones they raised.
         if ($request->boolean('mine')) {

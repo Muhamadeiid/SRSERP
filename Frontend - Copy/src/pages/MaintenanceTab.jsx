@@ -50,7 +50,7 @@ function EmployeeSelect({ value, onChange, department }) {
     if (q.length < 2) { setResults([]); return }
     const t = setTimeout(async () => {
       try {
-        const params = { search: q, per_page: 10, category: 'Blue Collar' }
+        const params = { search: q, per_page: 10, light: 1, category: 'Blue Collar' }
         if (department) params.department = department
         const res = await getEmployees(params)
         setResults(res.data ?? [])

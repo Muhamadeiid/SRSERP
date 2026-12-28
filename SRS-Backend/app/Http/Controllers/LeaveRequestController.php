@@ -10,6 +10,7 @@ use App\Models\Notification;
 use App\Models\User;
 use App\Services\LeaveDeductionService;
 use App\Services\LeaveYearService;
+use App\Support\ListColumns;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -21,6 +22,11 @@ use Illuminate\Validation\ValidationException;
 
 class LeaveRequestController extends Controller
 {
+    /** Filled by index() so the per-row manager checks need no query each. */
+    private ?\Illuminate\Support\Collection $listEmployees = null;
+    private array $listActiveUserIds = [];
+    private array $listEmployeesByName = [];
+
     public function __construct(
         private LeaveDeductionService $deductions,
         private LeaveYearService $leaveYears
@@ -55,7 +61,9 @@ class LeaveRequestController extends Controller
         if (Schema::hasTable('leave_request_amendments')) {
             $relations[] = 'pendingAmendment.requester:id,name';
         }
-        $query = LeaveRequest::with($relations);
+        $query = LeaveRequest::with($relations)->select(ListColumns::without(
+            new LeaveRequest(), ['manager_signature', 'hr_signature', 'depot_signature']
+        ));
 
         if ($user->isHmSupervisor()) {
             $query->whereIn('user_id', $user->visibleHmRequestUserIds());
@@ -165,6 +173,8 @@ class LeaveRequestController extends Controller
             }
             return response()->json(['success' => true, 'data' => $items]);
         }
+
+        $this->loadListEmployees();
 
         // Pagination — only when explicitly requested (so existing callers stay backward compatible)
         if ($request->filled('per_page')) {
@@ -1373,9 +1383,32 @@ class LeaveRequestController extends Controller
         return $leave->tracking_no ? "({$leave->tracking_no})" : "(#{$leave->id})";
     }
 
+    private function loadListEmployees(): void
+    {
+        $this->listEmployees = Employee::active()
+            ->get(['id', 'name', 'user_id', 'user_manager_id', 'direct_manager_id'])
+            ->keyBy('id');
+        $this->listActiveUserIds = User::where('is_active', true)->pluck('id', 'id')->all();
+        $this->listEmployeesByName = [];
+    }
+
+    private function activeEmployee($id): ?Employee
+    {
+        return $this->listEmployees
+            ? $this->listEmployees->get((int) $id)
+            : Employee::active()->find($id);
+    }
+
+    private function isActiveUser($id): bool
+    {
+        return $this->listEmployees
+            ? isset($this->listActiveUserIds[(int) $id])
+            : User::whereKey($id)->where('is_active', true)->exists();
+    }
+
     private function directManagerUserId(Employee $employee): ?int
     {
-        if ($employee->user_manager_id && User::whereKey($employee->user_manager_id)->where('is_active', true)->exists()) {
+        if ($employee->user_manager_id && $this->isActiveUser($employee->user_manager_id)) {
             return (int) $employee->user_manager_id;
         }
 
@@ -1383,11 +1416,9 @@ class LeaveRequestController extends Controller
             return null;
         }
 
-        $managerUserId = Employee::active()
-            ->whereKey($employee->direct_manager_id)
-            ->value('user_id');
+        $managerUserId = $this->activeEmployee($employee->direct_manager_id)?->user_id;
 
-        if (!$managerUserId || !User::whereKey($managerUserId)->where('is_active', true)->exists()) {
+        if (!$managerUserId || !$this->isActiveUser($managerUserId)) {
             return null;
         }
 
@@ -1403,7 +1434,7 @@ class LeaveRequestController extends Controller
     private function isDirectManager(LeaveRequest $leaveRequest, int $userId): bool
     {
         $employee = $leaveRequest->employee_id
-            ? Employee::active()->find($leaveRequest->employee_id)
+            ? $this->activeEmployee($leaveRequest->employee_id)
             : $this->uniqueActiveEmployeeByName($leaveRequest->employee_name);
         if (!$employee) {
             return false;
@@ -1414,7 +1445,7 @@ class LeaveRequestController extends Controller
         }
 
         if ($employee->direct_manager_id) {
-            $managerEmp = Employee::active()->find($employee->direct_manager_id);
+            $managerEmp = $this->activeEmployee($employee->direct_manager_id);
             return $managerEmp && $managerEmp->user_id === $userId;
         }
 
@@ -1428,12 +1459,20 @@ class LeaveRequestController extends Controller
             return null;
         }
 
+        if ($this->listEmployees && array_key_exists($normalized, $this->listEmployeesByName)) {
+            return $this->listEmployeesByName[$normalized];
+        }
+
         $matches = Employee::active()
             ->whereRaw('LOWER(TRIM(name)) = ?', [$normalized])
             ->limit(2)
             ->get();
+        $match = $matches->count() === 1 ? $matches->first() : null;
+        if ($this->listEmployees) {
+            $this->listEmployeesByName[$normalized] = $match;
+        }
 
-        return $matches->count() === 1 ? $matches->first() : null;
+        return $match;
     }
 
     private function finalizePermissionKey(LeaveRequest $leaveRequest): string
@@ -1457,7 +1496,7 @@ class LeaveRequestController extends Controller
             $isDirectManager = $this->isDirectManager($request, $user->id);
             $employee = $request->employee
                 ?: ($request->employee_id
-                    ? Employee::active()->find($request->employee_id)
+                    ? $this->activeEmployee($request->employee_id)
                     : $this->uniqueActiveEmployeeByName($request->employee_name));
             $managerCanBeSkipped = $employee && !$this->directManagerUserId($employee);
 

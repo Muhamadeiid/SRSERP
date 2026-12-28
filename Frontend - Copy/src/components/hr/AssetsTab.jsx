@@ -59,7 +59,7 @@ function EmployeePicker({ value, onChange, placeholder = 'Search employee…', c
     if (!q || q.trim().length < 2) { setRes([]); return }
     setBusy(true)
     timer.current = setTimeout(() => {
-      getEmployees({ search: q.trim(), per_page: 10 })
+      getEmployees({ search: q.trim(), per_page: 10, light: 1 })
         .then(r => { setRes(Array.isArray(r) ? r : (r.data ?? [])); setOpen(true) })
         .catch(() => setRes([]))
         .finally(() => setBusy(false))

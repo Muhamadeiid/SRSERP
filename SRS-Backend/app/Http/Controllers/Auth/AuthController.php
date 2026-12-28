@@ -56,7 +56,7 @@ class AuthController extends Controller
         $user->permissions = $user->permissionsList();
 
         return response()->json([
-            'user'  => $user,
+            'user'  => $user->makeHidden('e_signature'),
             'token' => $token,
         ]);
     }
@@ -71,7 +71,8 @@ class AuthController extends Controller
     {
         $user = $request->user();
         $user->permissions = $user->permissionsList();
-        return response()->json($user);
+        // No page uses it, and it is asked for on every page load.
+        return response()->json($user->makeHidden('e_signature'));
     }
 
     public function updateContactDetails(Request $request)

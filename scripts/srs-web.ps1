@@ -28,7 +28,10 @@ function Get-SrsPhpArgs([string]$Php, [string]$LogDir) {
     $list += @(
         '-d', 'opcache.enable=1', '-d', 'opcache.memory_consumption=96',
         '-d', 'opcache.interned_strings_buffer=16', '-d', 'opcache.max_accelerated_files=20000',
-        '-d', 'opcache.validate_timestamps=1', '-d', 'opcache.revalidate_freq=2',
+        '-d', 'opcache.validate_timestamps=1',
+        # An update restarts the workers, so files need no check every 2 seconds.
+        '-d', 'opcache.revalidate_freq=60',
+        '-d', 'realpath_cache_size=4096K', '-d', 'realpath_cache_ttl=600',
         # Windows: a worker that cannot attach the shared cache uses files instead.
         '-d', "opcache.file_cache=$opcacheDir", '-d', 'opcache.file_cache_fallback=1'
     )

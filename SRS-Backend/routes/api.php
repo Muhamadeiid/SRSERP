@@ -353,6 +353,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::put('/users/{user}',                    [UserController::class, 'update']);
         Route::delete('/users/{user}',                 [UserController::class, 'destroy']);
         Route::post('/users/{user}/reset-password',    [UserController::class, 'resetPassword']);
+        Route::get('/users/{user}/signature',          [UserController::class, 'signature']);
         Route::post('/users/{user}/signature',         [UserController::class, 'saveSignature']);
         Route::get('/users/managers',                  [UserController::class, 'managers']);
         Route::get('/users/{user}/assigned-employees', [UserController::class, 'assignedEmployees']);

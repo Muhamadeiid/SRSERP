@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\Attendance;
 use App\Models\AttendanceLog;
 use App\Models\Employee;
 use App\Models\LeaveBalance;
@@ -152,12 +153,7 @@ class AttendanceController extends Controller
         // Never surface attendance records before an employee's starting date.
         // This also protects historical views from any legacy/manual rows that
         // were saved before the employee was added to the workforce.
-        $attendances = $attendances
-            ->filter(function ($attendance) {
-                $hiringDate = $attendance->employee?->hiring_date;
-                return !$hiringDate || $attendance->date->gte($hiringDate->copy()->startOfDay());
-            })
-            ->values();
+        $attendances = $attendances->filter($this->sinceHiring())->values();
 
         // ── Pull approved leaves overlapping the same date range ──
         $rangeStart = $filters['start_date'] ?? $filters['date'] ?? null;
@@ -363,7 +359,7 @@ class AttendanceController extends Controller
 
         return response()->json([
             'success'  => true,
-            'data'     => $attendances,
+            'data'     => $this->attendanceRows($attendances),
             'leaves'   => $leaves,
             'otrs'     => $otrs,
             'holidays' => $holidays,
@@ -395,10 +391,7 @@ class AttendanceController extends Controller
         $records = $this->attendanceService->getAttendance([
             'start_date' => $start->toDateString(),
             'end_date' => $end->toDateString(),
-        ])->filter(function ($attendance) {
-            $hiringDate = $attendance->employee?->hiring_date;
-            return !$hiringDate || $attendance->date->gte($hiringDate->copy()->startOfDay());
-        });
+        ])->filter($this->sinceHiring());
 
         $employees = Employee::active()->get([
             'id', 'hiring_date', 'saturday_group', 'weekly_off_day', 'weekly_off_day_history',
@@ -423,7 +416,7 @@ class AttendanceController extends Controller
             })
             ->get(['date', 'end_date']);
 
-        $recordsByDate = $records->groupBy(fn ($record) => $record->date->toDateString());
+        $recordsByDate = $records->groupBy(fn ($record) => substr((string) $record->getRawOriginal('date'), 0, 10));
         $days = collect();
         $recognition = [];
         for ($date = $start->copy(); $date->lte($end); $date->addDay()) {
@@ -1973,5 +1966,56 @@ class AttendanceController extends Controller
                 'error' => $e->getMessage(),
             ], 500);
         }
+    }
+
+    /** Keeps a record only from the employee's hiring date on (compares Y-m-d text). */
+    private function sinceHiring(): \Closure
+    {
+        return function ($attendance) {
+            $hired = substr((string) $attendance->employee?->getRawOriginal('hiring_date'), 0, 10);
+
+            return $hired === '' || substr((string) $attendance->getRawOriginal('date'), 0, 10) >= $hired;
+        };
+    }
+
+    /**
+     * A month holds thousands of records for a few hundred people, so each
+     * person, and each distinct date or number, is converted for JSON once
+     * instead of once per record.
+     */
+    private function attendanceRows($attendances)
+    {
+        $people = [];
+        $person = function ($model) use (&$people) {
+            if (!$model) {
+                return null;
+            }
+
+            return $people[$model::class . ':' . $model->getKey()] ??= $model->toArray();
+        };
+
+        $casts = (new Attendance())->getCasts() + ['created_at' => 1, 'updated_at' => 1];
+        $converted = [];
+        $values = function (Attendance $row) use ($casts, &$converted) {
+            $data = $row->getAttributes();
+            $full = null;
+            foreach ($data as $column => $raw) {
+                if ($raw === null || !isset($casts[$column]) || $column === 'id') {
+                    continue;
+                }
+                $data[$column] = $converted[$column][(string) $raw]
+                    ??= ($full ??= $row->attributesToArray())[$column];
+            }
+
+            return $data;
+        };
+
+        return $attendances->map(fn ($row) => $row instanceof Attendance
+            ? $values($row) + [
+                'employee' => $person($row->employee),
+                'creator' => $person($row->creator),
+            ]
+            : $row
+        );
     }
 }

@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import {
   getEmployees,
+  getEmployee,
   getEmployeeStats,
   importEmployees,
   exportEmployees,
@@ -557,7 +558,14 @@ export default function WorkforceTab() {
   }, []);
 
   const openAdd  = () => { setFormEmp(null);  setFormErr(null); setFormOpen(true); };
-  const openEdit = (emp) => { setFormEmp(emp); setFormErr(null); setFormOpen(true); };
+  // The list comes without signature images, so the form asks for this one.
+  const openEdit = async (emp) => {
+    let e_signature = emp.e_signature ?? null;
+    if (!e_signature) {
+      try { e_signature = (await getEmployee(emp.id))?.e_signature ?? null; } catch { /* the form still opens */ }
+    }
+    setFormEmp({ ...emp, e_signature }); setFormErr(null); setFormOpen(true);
+  };
 
   const handleFormSave = async (data) => {
     setSaving(true);
@@ -589,6 +597,7 @@ export default function WorkforceTab() {
         search:     search     || undefined,
         page,
         per_page: 12,
+        light: 1,
       });
       setEmployees(res.data);
       setPagination(res.pagination);
@@ -720,7 +729,7 @@ export default function WorkforceTab() {
     const hdrs  = { 'Content-Type': 'application/json', Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 
     // Employees list for "Direct Manager" dropdown
-    fetch(`${base}/employees?per_page=500`, { headers: hdrs })
+    fetch(`${base}/employees?per_page=500&light=1`, { headers: hdrs })
       .then(r => r.ok ? r.json() : Promise.reject())
       .then(data => setManagers(data.data?.data ?? data.data ?? []))
       .catch(() => { setManagers([]); optionsLoaded.current = false; });

@@ -302,7 +302,7 @@ function EmployeeSearch({ onSelect }) {
       if (abortRef.current) abortRef.current.abort()
       abortRef.current = new AbortController()
 
-      getEmployees({ search: q.trim(), per_page: 10 })
+      getEmployees({ search: q.trim(), per_page: 10, light: 1 })
         .then(r => { setRes(Array.isArray(r) ? r : (r.data ?? [])); setOpen(true) })
         .catch(() => setRes([]))
         .finally(() => setBusy(false))

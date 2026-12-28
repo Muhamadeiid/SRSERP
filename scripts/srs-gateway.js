@@ -6,6 +6,7 @@
 //   * serves the built frontend (public/) itself, gzip-compressed, with long
 //     caching for the hashed /assets files, so browsers stop re-downloading
 //     them and PHP never sees them;
+//   * gzips the JSON answers of the API on the way back;
 //   * hands every other request to the least busy of several local
 //     `php -S` workers.
 // Only Node's own modules are used, so nothing has to be installed.
@@ -113,8 +114,26 @@ function proxy(req, res, attempt = 0) {
   const upstream = http.request({
     host: '127.0.0.1', port: worker.port, method: req.method, path: req.url, headers, agent,
   }, upRes => {
-    res.writeHead(upRes.statusCode || 502, upRes.headers)
-    upRes.pipe(res)
+    const headers = upRes.headers
+    const status = upRes.statusCode || 502
+    const gzip = req.method !== 'HEAD' && status !== 204 && status !== 304
+      && /^application\/json\b/.test(headers['content-type'] || '') && !headers['content-encoding']
+      && !(Number(headers['content-length']) <= 1024)
+      && /\bgzip\b/.test(req.headers['accept-encoding'] || '')
+    if (gzip) {
+      delete headers['content-length']
+      delete headers.etag
+      headers['content-encoding'] = 'gzip'
+      headers.vary = headers.vary ? `${headers.vary}, Accept-Encoding` : 'Accept-Encoding'
+      res.writeHead(status, headers)
+      // Level 1: nearly as small as the default for JSON and much cheaper.
+      const packer = zlib.createGzip({ level: 1 })
+      packer.on('error', () => res.destroy())
+      upRes.pipe(packer).pipe(res)
+    } else {
+      res.writeHead(status, headers)
+      upRes.pipe(res)
+    }
     upRes.on('end', finish)
     upRes.on('error', () => { finish(); res.destroy() })
   })

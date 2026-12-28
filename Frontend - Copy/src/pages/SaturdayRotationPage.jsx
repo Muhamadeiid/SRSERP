@@ -312,7 +312,7 @@ export default function SaturdayRotationPage() {
     setError('')
     try {
       const [empRes, settingsRes, projectsRes] = await Promise.all([
-        getEmployees({ view: 'active', per_page: 500 }),
+        getEmployees({ view: 'active', per_page: 500, light: 1 }),
         getSettings(),
         listProjects(),
       ])
