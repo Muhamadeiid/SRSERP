@@ -17,11 +17,13 @@ class PrfItem extends Model
         'unit',
         'ehs_requirements',
         'required_by_date',
+        'quotation_received_date',
     ];
 
     protected $casts = [
         'quantity'         => 'float',
         'required_by_date' => 'date',
+        'quotation_received_date' => 'date',
     ];
 
     public function prf()

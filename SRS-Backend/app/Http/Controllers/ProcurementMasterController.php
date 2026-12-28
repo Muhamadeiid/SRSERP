@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\IgiItem;
 use App\Models\IncomingGoodsInspection;
 use App\Models\Prf;
+use App\Models\PrfItem;
 use App\Models\ProcurementBudgetPlan;
 use App\Models\ProcurementMasterLegacyRow;
 use App\Models\ProcurementQuotation;
@@ -77,7 +78,7 @@ class ProcurementMasterController extends Controller
     /** @return array<int, array> */
     private function systemRows(): array
     {
-        $prfs = Prf::with(['requester:id,name,department', 'items', 'approvals' => fn ($q) => $q->where('action', 'approve')->select('id', 'prf_id', 'action', 'acted_at')])
+        $prfs = Prf::with(['requester:id,name,department', 'items'])
             ->whereIn('status', self::STATUSES)
             ->get()
             ->sortBy(fn ($p) => [$this->prfSeq($p->prf_number), $p->id])
@@ -146,9 +147,9 @@ class ProcurementMasterController extends Controller
                         'E' => preg_replace('/-VOID.*$/', '', (string) $prf->prf_number),
                         'F' => $this->date($prf->date),
                         'G' => $this->date($item->required_by_date),
-                        // Not filled on older quotations: the day the PRF was approved and reached Procurement.
-                        'H' => $this->date($quote?->requested_date ?? ($quote ? $prf->approvals->max('acted_at') : null)),
-                        'I' => $this->date($quote?->received_date),
+                        // Requested on the MRF date; received is typed by Procurement (decision of 2026-12-28).
+                        'H' => $this->date($prf->date),
+                        'I' => $this->date($item->quotation_received_date),
                         'K' => $supplier?->company_name ?? $po?->vendor,
                         'L' => $origin ?: ($supplier ? 'Egypt' : null),
                         'M' => $supplier ? ($this->isLocal($origin) ? 'Local' : 'Foreign') : null,
@@ -250,6 +251,22 @@ class ProcurementMasterController extends Controller
         $prf->update(['department' => $data['department'] !== null && trim($data['department']) !== '' ? trim($data['department']) : null]);
 
         return response()->json(['success' => true, 'data' => ['id' => $prf->id, 'department' => $prf->department]]);
+    }
+
+    /** "Quotation Recived Date" of one sheet line, typed by Procurement. */
+    public function updateQuotationReceived(Request $request, PrfItem $item): JsonResponse
+    {
+        if (! $this->canEdit()) {
+            return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
+        }
+        $data = $request->validate(['date' => 'present|nullable|date_format:Y-m-d']);
+        $requested = $this->date($item->prf?->date);
+        if ($data['date'] && $requested && $data['date'] < $requested) {
+            return response()->json(['success' => false, 'message' => 'The quotation cannot be received before its request date (MRF date)'], 422);
+        }
+        $item->update(['quotation_received_date' => $data['date']]);
+
+        return response()->json(['success' => true, 'data' => ['id' => $item->id, 'date' => $data['date']]]);
     }
 
     /** Expected lead time in weeks: the quotation's lead time, else its delivery text ("2 weeks", "10 days"). */

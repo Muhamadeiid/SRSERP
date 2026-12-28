@@ -59,21 +59,22 @@ export const COLUMNS = [
 
 // The sheet's formulas for row r (same text as the standard file).
 const FORMULAS = {
-  J: r => `I${r}-H${r}`,
+  // Requested but not received yet: left empty instead of a huge negative number.
+  J: r => `IF(AND(NOT(ISBLANK(H${r})),ISBLANK(I${r})),"",I${r}-H${r})`,
   Z: r => `D${r}`,
   AD: r => `IF(AC${r}="","Cancelled",IF(AA${r}=0,"Not supplied",IF(Q${r}=AA${r},"Supplied",IF(Q${r}>AA${r},"Partily supplied",IF(AA${r}>Q${r},"Over supplied",IF(AA${r}=0,"Not supplied"))))))`,
   AE: r => `IF(AD${r}="Supplied",Y${r}," ")`,
   AF: r => `IF(ISBLANK(${Q}$Y${r}), 0, ABS(IF(${Q}$AD${r}="Supplied", (${Q}$AE${r}-${Q}$O${r})/7, 0)))`,
   AG: r => `IF(${Q}$AD${r}="supplied",IF(${Q}$AF${r}-${Q}$V${r}<0,0,${Q}$AF${r}-${Q}$V${r}),0)`,
   AH: r => `IF(ISBLANK(${Q}$Y${r}), 0, ABS(IFERROR(IF(${Q}$AD${r}="Supplied",((${Q}$AE${r}-${Q}$G${r})/7)/${Q}$V${r},0),0)))`,
-  AJ: r => `${Q}$J${r}/7`,
+  AJ: r => `IF(${Q}$J${r}="","",${Q}$J${r}/7)`,
   AK: r => `IF(${Q}$AA${r}>0,"Closed",IF(${Q}$AD${r}="Cancelled","Closed","Open"))`,
   AL: r => `IF(ISBLANK(${Q}$E${r}),"No","Yes")`,
   AM: r => `IF(ISBLANK(${Q}$H${r}),"No","Yes")`,
   AN: r => `IF(ISBLANK(${Q}$I${r}),"No","Yes")`,
   AO: r => `IF(ISBLANK(${Q}$O${r}),"No","Yes")`,
   AP: r => `IF(ISBLANK(${Q}$Y${r}),"No","Yes")`,
-  AQ: r => `IF(${Q}$AJ${r}>1,"Late","On Time")`,
+  AQ: r => `IF(${Q}$AJ${r}="","",IF(${Q}$AJ${r}>1,"Late","On Time"))`,
   AR: r => `IF(${Q}$AG${r}>1,"Late Delivary","On Time Delivary")`,
 }
 
@@ -103,7 +104,8 @@ export function calculate(d) {
   const H = serial(d.H), I = serial(d.I), O = serial(d.O), Y = serial(d.Y), G = serial(d.G)
   // A date typed as text that is not a real date (e.g. 30-feb-26) gives #VALUE! like in Excel.
   const badQuote = (!blank(d.H) && H === null) || (!blank(d.I) && I === null)
-  o.J = badQuote ? '#VALUE!' : (I ?? 0) - (H ?? 0)
+  const waitingQuote = !blank(d.H) && blank(d.I)
+  o.J = waitingQuote ? '' : badQuote ? '#VALUE!' : (I ?? 0) - (H ?? 0)
   o.Z = d.D ?? null
   const AA = num(d.AA), Qty = num(d.Q)
   o.AD = blank(d.AC) ? 'Cancelled'
@@ -118,14 +120,14 @@ export function calculate(d) {
   o.AG = supplied ? Math.max(o.AF - num(d.V), 0) : 0
   const V = num(d.V)
   o.AH = Y === null ? 0 : Math.abs(supplied && V !== 0 ? (((AE ?? 0) - (G ?? 0)) / 7) / V : 0)
-  o.AJ = badQuote ? '#VALUE!' : o.J / 7
+  o.AJ = waitingQuote ? '' : badQuote ? '#VALUE!' : o.J / 7
   o.AK = AA > 0 ? 'Closed' : o.AD === 'Cancelled' ? 'Closed' : 'Open'
   o.AL = blank(d.E) ? 'No' : 'Yes'
   o.AM = blank(d.H) ? 'No' : 'Yes'
   o.AN = blank(d.I) ? 'No' : 'Yes'
   o.AO = blank(d.O) ? 'No' : 'Yes'
   o.AP = blank(d.Y) ? 'No' : 'Yes'
-  o.AQ = badQuote ? '#VALUE!' : o.AJ > 1 ? 'Late' : 'On Time'
+  o.AQ = waitingQuote ? '' : badQuote ? '#VALUE!' : o.AJ > 1 ? 'Late' : 'On Time'
   o.AR = o.AG > 1 ? 'Late Delivary' : 'On Time Delivary'
   o.AS = d.AS ?? null
   return o

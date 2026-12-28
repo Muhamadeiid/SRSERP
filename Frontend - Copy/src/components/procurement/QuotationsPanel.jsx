@@ -32,7 +32,7 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
     setErr('')
     setForm({
       supplier_id: '', supplier_address: '', supplier_phone: '', reference: '',
-      requested_date: '', received_date: today(), delivery_time: '', lead_time_weeks: '', minimum_order_quantity: '', expiry_date: '', notes: '',
+      received_date: today(), delivery_time: '', lead_time_weeks: '', minimum_order_quantity: '', expiry_date: '', notes: '',
       rows: openItems.map(it => ({ prf_item_id: it.id, description: it.description, qty: Number(it.quantity), unit: it.unit, unit_price: '', include: true })),
     })
   }
@@ -62,7 +62,6 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
         supplier_address: form.supplier_address || null,
         supplier_phone: form.supplier_phone || null,
         reference: form.reference || null,
-        requested_date: form.requested_date || null,
         received_date: form.received_date,
         delivery_time: form.delivery_time || null,
         // Master List F09 columns: Expected Lead Time (Week) and MOQ.
@@ -221,9 +220,6 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
               </label>
               <label><span className={LABEL}>Phone</span>
                 <input value={form.supplier_phone} onChange={e => setForm({ ...form, supplier_phone: e.target.value })} className={INPUT} />
-              </label>
-              <label><span className={LABEL}>Quotation Requested On</span>
-                <input type="date" max={form.received_date} value={form.requested_date} onChange={e => setForm({ ...form, requested_date: e.target.value })} className={INPUT} />
               </label>
               <label><span className={LABEL}>Quotation Date</span>
                 <input required type="date" value={form.received_date} onChange={e => setForm({ ...form, received_date: e.target.value })} className={INPUT} />

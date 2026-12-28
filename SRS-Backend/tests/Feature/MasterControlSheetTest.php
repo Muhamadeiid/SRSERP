@@ -68,7 +68,15 @@ class MasterControlSheetTest extends TestCase
         $this->assertSame('Maintenance', $row['P']);   // from the requester until edited
         $this->assertEquals(10, $row['AA']);
         $this->assertEquals(0, $row['AC']);
-        $this->assertSame('2098-01-15', $row['I']);
+        $this->assertSame('2098-01-10', $row['H']);   // same as the MRF date
+        $this->assertNull($row['I']);                 // typed by Procurement, not taken from the quotation
+        $url = "/api/procurement/master-control/items/{$item->id}/quotation-received";
+        $this->patchJson($url, ['date' => '2098-01-09'])->assertStatus(422);
+        $this->patchJson($url, ['date' => '2098-01-17'])->assertOk();
+        $row = collect($this->getJson('/api/procurement/master-control')->json('data.rows'))->firstWhere('id', "S{$item->id}")['data'];
+        $this->assertSame('2098-01-17', $row['I']);
+        $this->patchJson($url, ['date' => null])->assertOk();
+        $this->assertNull($item->fresh()->quotation_received_date);
         $this->assertStringContainsString($second['igi_number'], $row['X']);
 
         // Department can be changed by Procurement; old Excel rows come first.
@@ -84,6 +92,7 @@ class MasterControlSheetTest extends TestCase
         // Staff cannot read it; Procurement cannot import.
         Sanctum::actingAs($requester);
         $this->getJson('/api/procurement/master-control')->assertForbidden();
+        $this->patchJson($url, ['date' => '2098-01-17'])->assertForbidden();
         Sanctum::actingAs($this->user('procurement', 'procurement'));
         $this->postJson('/api/procurement/master-control/import', ['rows' => [['B' => 'x']]])->assertForbidden();
     }

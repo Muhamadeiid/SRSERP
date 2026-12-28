@@ -8,7 +8,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import MasterListTabs from '../components/procurement/MasterListTabs'
-import { getMasterControl, importMasterControl, updatePrfDepartment } from '../services/procurementRegistryService'
+import { getMasterControl, importMasterControl, updatePrfDepartment, updateQuotationReceived } from '../services/procurementRegistryService'
 import { COLUMNS, INDEX, DASHBOARD_CHARTS, calculate, dashboard, exportMasterControl, readLegacyFile } from '../utils/masterControl'
 
 const PAGE = 100
@@ -163,6 +163,15 @@ export default function MasterControlSheet() {
     } catch (ex) { setErr(ex.message || 'Could not save the department') }
   }
 
+  const saveReceived = async (row, value) => {
+    setEditing(null)
+    if (value === (row.v.I ?? '')) return
+    try {
+      await updateQuotationReceived(row.id.slice(1), value || null)
+      setData(d => ({ ...d, rows: d.rows.map(r => (r.id === row.id ? { ...r, data: { ...r.data, I: value || null } } : r)) }))
+    } catch (ex) { setErr(ex.message || 'Could not save the date') }
+  }
+
   const pageRows = shown.slice(page * PAGE, page * PAGE + PAGE)
   const pages = Math.max(1, Math.ceil(shown.length / PAGE))
 
@@ -272,6 +281,21 @@ export default function MasterControlSheet() {
                       if (c.key === 'AD') return <td key={c.key} className={`${base} font-semibold ${STATUS_STYLE[r.v.AD] || ''}`}>{r.v.AD}</td>
                       if (c.key === 'E' && r.prf_id) return <td key={c.key} className={base}><button onClick={() => navigate(`/procurement/${r.prf_id}`)} className="font-semibold text-primary hover:underline">{r.v.E}</button></td>
                       if (c.key === 'N' && r.po_id) return <td key={c.key} className={base}><button onClick={() => navigate(`/procurement/po/${r.po_id}`)} className="font-semibold text-primary hover:underline">{r.v.N}</button></td>
+                      if (c.key === 'I' && r.source === 'system' && data.can_edit) {
+                        return (
+                          <td key={c.key} className={base}>
+                            {editing === `${r.id}-I` ? (
+                              <input autoFocus type="date" aria-label="Quotation received date" min={r.v.H || undefined} defaultValue={r.v.I ?? ''}
+                                onBlur={e => saveReceived(r, e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = r.v.I ?? ''; setEditing(null) } }}
+                                className="rounded border border-primary px-1 py-0.5 text-[11px]" />
+                            ) : (
+                              <button onClick={() => setEditing(`${r.id}-I`)} title="Enter the date the quotation was received"
+                                className="min-w-[60px] rounded px-1 hover:bg-primary/10">{fmtDate(r.v.I) || <span className="text-neutral-300">set…</span>}</button>
+                            )}
+                          </td>
+                        )
+                      }
                       if (c.key === 'P' && r.source === 'system' && data.can_edit) {
                         return (
                           <td key={c.key} className={base}>

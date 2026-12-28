@@ -240,6 +240,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::get('/master-control', [ProcurementMasterController::class, 'index']);
         Route::post('/master-control/import', [ProcurementMasterController::class, 'import']);
         Route::patch('/master-control/prfs/{prf}/department', [ProcurementMasterController::class, 'updateDepartment']);
+        Route::patch('/master-control/items/{item}/quotation-received', [ProcurementMasterController::class, 'updateQuotationReceived']);
         Route::get('/budgets', [ProcurementRegistryController::class, 'budgets']);
         Route::post('/budgets', [ProcurementRegistryController::class, 'storeBudget']);
         Route::post('/budgets/{budget}/decision', [ProcurementRegistryController::class, 'approveBudget']);

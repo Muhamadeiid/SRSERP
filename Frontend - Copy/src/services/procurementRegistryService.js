@@ -38,4 +38,5 @@ export const deleteQuotation = (prfId, quotationId) => request(`/procurement/prf
 // SRS-PRC-P01-F09 Master List PR PO Control Sheet
 export const getMasterControl = () => request('/procurement/master-control')
 export const importMasterControl = rows => request('/procurement/master-control/import', { method: 'POST', body: JSON.stringify({ rows }) })
+export const updateQuotationReceived = (itemId, date) => request(`/procurement/master-control/items/${itemId}/quotation-received`, { method: 'PATCH', body: JSON.stringify({ date }) })
 export const updatePrfDepartment = (prfId, department) => request(`/procurement/master-control/prfs/${prfId}/department`, { method: 'PATCH', body: JSON.stringify({ department }) })
