@@ -12,6 +12,7 @@ use App\Models\ProcurementSupplier;
 use App\Models\ProcurementBudgetPlan;
 use App\Models\Notification;
 use App\Services\ProcurementSopPolicy;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +32,29 @@ class PurchaseOrderController extends Controller
     {
         $user = auth()->user();
         return $user && ($user->isAdmin() || in_array($user->role, ['procurement', 'purchasing'], true));
+    }
+
+    /** Procurement and the Depot Manager can edit a PO at every stage (decision of 2026-12-28). */
+    private function canEdit(): bool
+    {
+        $user = auth()->user();
+        return $user && ($user->isAdmin() || in_array($user->role, ['procurement', 'purchasing', 'depot_manager'], true));
+    }
+
+    /** What the approvers signed: a change here sends an approved PO back to the Depot Manager. */
+    private function commercialSnapshot(PurchaseOrder $po): array
+    {
+        $fields = collect($po->only([
+            'date', 'category', 'vendor', 'vat_rate', 'withholding_type', 'delivery_terms', 'delivery_period',
+            'payment_terms', 'receipt_location', 'comments', 'sole_supplier', 'sole_supplier_justification',
+            'direct_order', 'direct_order_reason', 'budget_plan_id', 'selected_quotation_id',
+        ]))->map(fn ($value) => $value === null ? null : (string) $value)->all();
+        $items = $po->items()->orderBy('id')->get()->map(fn ($item) => [
+            $item->id, $item->prf_item_id, $item->item_description, (float) $item->qty, $item->unit,
+            $item->unit_price === null ? null : (float) $item->unit_price, $item->remark,
+        ])->all();
+
+        return [$fields, $items];
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -293,8 +317,14 @@ class PurchaseOrderController extends Controller
     private function updateLocked(Request $request, PurchaseOrder $po): JsonResponse
     {
         abort_if($po->status === 'cancelled', 422, 'Cancelled purchase orders cannot be changed');
-        if (! $this->canManage()) {
+        if (! $this->canEdit()) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+        // The Depot Manager edits the PO data; status, dispatch and payment stay with Procurement.
+        if (! $this->canManage() && array_intersect(array_keys($request->all()), [
+            'status', 'payment_status', 'payment_method', 'payment_reference', 'dispatched_at', 'dispatched_to', 'dispatch_reference',
+        ])) {
+            return response()->json(['success' => false, 'message' => 'Only Procurement can change the PO status, dispatch or payment'], 403);
         }
 
         $v = Validator::make($request->all(), [
@@ -326,6 +356,7 @@ class PurchaseOrderController extends Controller
             'dispatched_to'    => 'nullable|string|max:255',
             'dispatch_reference' => 'nullable|string|max:255',
             'items'            => 'sometimes|array|min:1',
+            'items.*.id'               => 'nullable|integer',
             'items.*.prf_item_id'      => 'nullable|exists:prf_items,id',
             'items.*.item_description' => 'required_with:items|string|max:500',
             'items.*.stock'            => 'nullable|string|max:255',
@@ -342,15 +373,10 @@ class PurchaseOrderController extends Controller
 
         $data = $v->validated();
 
-        $commercialFields = [
-            'po_number','date','category','vendor','tax','withholding_tax','withholding_tax_additive','vat_rate','withholding_type','delivery_terms',
-            'delivery_period','payment_terms','receipt_location','comments','sole_supplier',
-            'sole_supplier_justification','direct_order','direct_order_reason','budget_plan_id','selected_quotation_id','items',
-        ];
-        if (!in_array($po->approval_status, ['draft', 'rejected'], true)
-            && array_intersect(array_keys($data), $commercialFields)) {
-            return response()->json(['message' => 'Approved PO commercial data is locked; cancel and create a new cycle to change it'], 422);
-        }
+        // Commercial data can change at every stage; once the Depot Manager has
+        // approved, a change sends the PO back to him (decision of 2026-12-28).
+        $approvalBefore = $po->approval_status;
+        $signedBefore = $this->commercialSnapshot($po);
         // A PO made from an item-level quotation stays tied to that quotation.
         $quotationChanged = array_key_exists('selected_quotation_id', $data)
             && (int) ($data['selected_quotation_id'] ?? 0) !== (int) $po->selected_quotation_id;
@@ -398,7 +424,7 @@ class PurchaseOrderController extends Controller
             }
         }
 
-        return DB::transaction(function () use ($po, $data, $quotationChanged, $nextQuote) {
+        return DB::transaction(function () use ($po, $data, $quotationChanged, $nextQuote, $approvalBefore, $signedBefore) {
             $cancellingNow = ($data['status'] ?? null) === 'cancelled'
                 && $po->status !== 'cancelled';
 
@@ -451,14 +477,15 @@ class PurchaseOrderController extends Controller
             }
 
             if (isset($data['items'])) {
-                $po->items()->delete();
+                // Rows keep their ids so IGIs stay linked to the PO lines they received.
+                $existingItems = $po->items()->get()->keyBy('id');
+                $keptIds = [];
                 foreach ($data['items'] as $i => $row) {
                     $qty        = (float) $row['qty'];
                     $unit_price = isset($row['unit_price']) ? (float) $row['unit_price'] : null;
                     $total      = ($unit_price !== null) ? round($qty * $unit_price, 2) : null;
 
-                    PurchaseOrderItem::create([
-                        'po_id'            => $po->id,
+                    $values = [
                         'prf_item_id'      => $row['prf_item_id'] ?? null,
                         'no'               => $i + 1,
                         'item_description' => $row['item_description'],
@@ -469,7 +496,25 @@ class PurchaseOrderController extends Controller
                         'unit_price'       => $unit_price,
                         'total'            => $total,
                         'remark'           => $row['remark']      ?? null,
-                    ]);
+                    ];
+                    $itemId = $row['id'] ?? null;
+                    if ($itemId !== null) {
+                        $item = $existingItems->get((int) $itemId);
+                        if (! $item || in_array($item->id, $keptIds, true)) {
+                            throw ValidationException::withMessages(['items' => 'An item does not belong to this PO.']);
+                        }
+                        $item->update($values);
+                        $keptIds[] = $item->id;
+                    } else {
+                        $keptIds[] = PurchaseOrderItem::create(['po_id' => $po->id] + $values)->id;
+                    }
+                }
+                $removedIds = $existingItems->keys()->diff($keptIds)->values();
+                if ($removedIds->isNotEmpty()) {
+                    if (\App\Models\IgiItem::whereIn('po_item_id', $removedIds)->exists()) {
+                        throw ValidationException::withMessages(['items' => 'An item already received in an IGI cannot be removed.']);
+                    }
+                    $po->items()->whereIn('id', $removedIds)->delete();
                 }
             }
 
@@ -505,6 +550,12 @@ class PurchaseOrderController extends Controller
                 }
             }
 
+            $po->refresh();
+            if (in_array($approvalBefore, ['pending_management', 'approved'], true)
+                && $this->commercialSnapshot($po) !== $signedBefore) {
+                $this->sendBackToDepot($po);
+            }
+
             // A cancelled PO or changed items can move the PRF back or forward.
             PrfProgress::sync($po->prf, auth()->id());
 
@@ -513,6 +564,25 @@ class PurchaseOrderController extends Controller
                 'data'    => $po->fresh(['prf.requester', 'creator', 'items']),
             ]);
         });
+    }
+
+    /** The Depot Manager and MD approvals no longer match the PO: they approve it again. */
+    private function sendBackToDepot(PurchaseOrder $po): void
+    {
+        $user = auth()->user();
+        PurchaseOrderApproval::where('po_id', $po->id)
+            ->whereIn('stage', ['depot_manager', 'managing_director'])
+            ->where('action', 'approve')
+            ->update(['action' => 'superseded']);
+        PurchaseOrderApproval::create([
+            'po_id' => $po->id, 'stage' => 'depot_manager', 'action' => 'changed', 'approver_id' => $user->id,
+            'comment' => 'PO changed after approval; back to the Depot Manager.', 'acted_at' => now(),
+        ]);
+        $po->update(['approval_status' => 'pending_depot']);
+        Notification::resolveFor('purchase_order_id', $po->id);
+        Notification::notifyRole('depot_manager', 'po_approval_required', 'Purchase Order changed — approval needed',
+            "{$user->name} changed PO {$po->po_number}. It needs your approval again.",
+            ['purchase_order_id' => $po->id, 'path' => "/purchase-order/{$po->id}"], true);
     }
 
     private function fromItemQuotation(PurchaseOrder $po): bool
@@ -615,7 +685,8 @@ class PurchaseOrderController extends Controller
             }
             else {
                 $values=['approval_status'=>$stage['next']];
-                if ($stage['next']==='approved') $values['status']='issued';
+                // A PO approved again after a change keeps its delivery status.
+                if ($stage['next']==='approved' && $po->status === 'draft') $values['status']='issued';
                 $po->update($values);
                 if ($stage['next'] === 'pending_depot') {
                     Notification::notifyRole('depot_manager', 'po_approval_required', 'Purchase Order awaiting Depot approval', "PO {$po->po_number} requires your approval.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);

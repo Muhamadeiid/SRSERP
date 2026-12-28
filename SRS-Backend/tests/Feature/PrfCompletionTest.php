@@ -103,6 +103,70 @@ class PrfCompletionTest extends TestCase
         $this->assertSame('approved', $prf->fresh()->status);
     }
 
+    public function test_procurement_and_depot_manager_edit_prfs_and_pos_at_every_stage(): void
+    {
+        [$prf, $items] = $this->prfWithItems(1);
+        $procurement = $this->user('procurement');
+        $depot = $this->user('depot_manager');
+
+        // PRF: both can edit an approved PRF; the Depot Manager's edit needs no re-approval.
+        $prfPayload = fn (string $description) => [
+            'material_category' => ['Consumables'],
+            'items' => [['id' => $items[0]->id, 'description' => $description, 'quantity' => 2, 'unit' => 'pcs']],
+        ];
+        Sanctum::actingAs($depot);
+        $this->putJson("/api/procurement/prfs/{$prf->id}", $prfPayload('Depot edit'))->assertOk();
+        $this->assertSame('approved', $prf->fresh()->status);
+        $this->assertSame('Depot edit', $items[0]->fresh()->description);
+
+        // PO: approved, issued and received — then edited.
+        Sanctum::actingAs($this->user('admin'));
+        $quote = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $this->supplier()->id, 'received_date' => '2096-12-01',
+            'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
+        ])->assertCreated()->json('data');
+        $po = $this->createPo($prf, $quote, $items[0]);
+        $this->postJson("/api/procurement/pos/{$po['id']}/submit-approval")->assertOk();
+        foreach (range(1, 3) as $stage) {
+            $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertOk();
+        }
+        PurchaseOrder::whereKey($po['id'])->update(['status' => 'received']);
+        $this->approvedIgi($po, 1);
+        $lineId = PurchaseOrder::find($po['id'])->items()->value('id');
+
+        // Procurement changes the price: the line keeps its id (IGI link), the PO goes back to the Depot Manager.
+        Sanctum::actingAs($procurement);
+        $this->putJson("/api/procurement/pos/{$po['id']}", ['items' => [[
+            'id' => $lineId, 'prf_item_id' => $items[0]->id, 'item_description' => 'Item 1', 'qty' => 2, 'unit_price' => 7,
+        ]]])->assertOk();
+        $fresh = PurchaseOrder::with('approvals')->find($po['id']);
+        $this->assertSame('pending_depot', $fresh->approval_status);
+        $this->assertSame('received', $fresh->status);
+        $this->assertSame($lineId, $fresh->items()->value('id'));
+        $this->assertEquals(7, $fresh->items()->value('unit_price'));
+        $this->assertTrue(\App\Models\IgiItem::where('po_item_id', $lineId)->exists());
+        $this->assertSame(1, $fresh->approvals->where('action', 'approve')->count()); // procurement only
+        $this->assertSame(2, $fresh->approvals->where('action', 'superseded')->count());
+
+        // A line already received in an IGI cannot be removed.
+        $this->putJson("/api/procurement/pos/{$po['id']}", ['items' => [[
+            'prf_item_id' => $items[0]->id, 'item_description' => 'New line', 'qty' => 2, 'unit_price' => 7,
+        ]]])->assertStatus(422);
+
+        // The Depot Manager edits the PO data, but not its status or payment.
+        Sanctum::actingAs($depot);
+        $this->putJson("/api/procurement/pos/{$po['id']}", ['comments' => 'Depot note'])->assertOk();
+        $this->putJson("/api/procurement/pos/{$po['id']}", ['status' => 'cancelled'])->assertForbidden();
+
+        // Approved again, it keeps its delivery status.
+        $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertOk();
+        Sanctum::actingAs($this->user('admin'));
+        $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertOk();
+        $fresh = PurchaseOrder::find($po['id']);
+        $this->assertSame('approved', $fresh->approval_status);
+        $this->assertSame('received', $fresh->status);
+    }
+
     public function test_prfs_that_never_had_a_po_keep_their_status(): void
     {
         Sanctum::actingAs($this->user('admin'));

@@ -910,7 +910,8 @@ class PrfController extends Controller
             return true;
         }
 
-        if (in_array($user->role, ['procurement', 'purchasing'], true)) {
+        // Procurement and the Depot Manager can edit at every stage (decision of 2026-12-28).
+        if (in_array($user->role, ['procurement', 'purchasing', 'depot_manager'], true)) {
             return !in_array($prf->status, ['rejected', 'cancelled', 'rescheduled'], true);
         }
 

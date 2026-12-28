@@ -90,7 +90,7 @@ export default function PrfNewPage() {
         const permissions = Array.isArray(user?.permissions) ? user.permissions : []
         const canStageEdit = user?.role === 'admin'
           ? ['pending_material', 'pending_procurement', 'pending_ehs', 'pending_depot'].includes(prf.status)
-          : (['procurement', 'purchasing'].includes(user?.role) && !['rejected', 'cancelled', 'rescheduled'].includes(prf.status))
+          : (['procurement', 'purchasing', 'depot_manager'].includes(user?.role) && !['rejected', 'cancelled', 'rescheduled'].includes(prf.status))
             || (prf.status === 'pending_material' && permissions.includes('prf.approve_material'))
             || (prf.status === 'pending_procurement' && permissions.includes('prf.approve_procurement'))
             || (prf.status === 'pending_depot' && permissions.includes('prf.approve_depot'))

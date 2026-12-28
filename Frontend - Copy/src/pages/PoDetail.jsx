@@ -28,9 +28,13 @@ export default function PoDetail() {
   const [savingTax,   setSavingTax]   = useState(false)
   const [dispatchForm,setDispatchForm]= useState(null)
   const [paymentForm, setPaymentForm] = useState(null)
+  const [editForm,    setEditForm]    = useState(null)
   const cycle = poApprovalCycle(po ?? {})
 
   const canEdit       = ['admin', 'procurement', 'purchasing'].includes(user?.role)
+  // Procurement and the Depot Manager edit the PO data at every stage (decision of 2026-12-28);
+  // status, dispatch and payment stay with Procurement.
+  const canEditData   = canEdit || user?.role === 'depot_manager'
   const canApproveStage = (po?.approval_status === 'pending_procurement' && ['admin','procurement','purchasing'].includes(user?.role))
     || (po?.approval_status === 'pending_depot' && ['admin','depot_manager'].includes(user?.role))
     || (po?.approval_status === 'pending_management' && user?.role === 'admin')
@@ -76,6 +80,8 @@ export default function PoDetail() {
   }
 
   const saveTax = async (patch) => {
+    if (['pending_management', 'approved'].includes(po.approval_status)
+      && !window.confirm('Changing the tax sends this PO back to the Depot Manager, then the MD, to approve again. Continue?')) return
     setSavingTax(true)
     try {
       // Send both choices so an older PO switches fully to the rates.
@@ -83,8 +89,8 @@ export default function PoDetail() {
         vat_rate: po.vat_rate ?? (Number(po.tax) > 0 ? VAT_RATE : 0),
         withholding_type: po.withholding_type || 'none',
       }
-      const res = await updatePo(id, { ...current, ...patch })
-      setPo(prev => ({ ...prev, ...(res?.data ?? {}) }))
+      await updatePo(id, { ...current, ...patch })
+      setPo((await getPo(id))?.data ?? null)
     } catch (e) {
       alert(e.message)
     } finally {
@@ -133,6 +139,41 @@ export default function PoDetail() {
     } catch (e2) { alert(e2.message) } finally { setBusy(false) }
   }
 
+  const openEdit = () => setEditForm({
+    date:             po.date ? String(po.date).slice(0, 10) : '',
+    delivery_terms:   po.delivery_terms ?? '',
+    delivery_period:  po.delivery_period ?? '',
+    payment_terms:    po.payment_terms ?? '',
+    receipt_location: po.receipt_location ?? '',
+    comments:         po.comments ?? '',
+    items: (po.items ?? []).map(it => ({
+      id: it.id, prf_item_id: it.prf_item_id ?? null, item_description: it.item_description ?? '',
+      stock: it.stock ?? '', average_con: it.average_con ?? '', qty: it.qty ?? '', unit: it.unit ?? 'pcs',
+      unit_price: it.unit_price ?? '', remark: it.remark ?? '',
+    })),
+  })
+
+  const setEditItem = (index, key, value) => setEditForm(f => ({
+    ...f, items: f.items.map((it, i) => i === index ? { ...it, [key]: value } : it),
+  }))
+
+  const saveEdit = async e => {
+    e.preventDefault(); setBusy(true)
+    try {
+      await updatePo(id, {
+        ...editForm,
+        items: editForm.items.map(it => ({
+          ...it,
+          qty: Number(it.qty),
+          unit_price: it.unit_price === '' ? null : Number(it.unit_price),
+          stock: it.stock || null, average_con: it.average_con || null, remark: it.remark || null,
+        })),
+      })
+      setPo(null)
+      setPo((await getPo(id))?.data ?? null); setEditForm(null)
+    } catch (e2) { alert(e2.message) } finally { setBusy(false) }
+  }
+
   const handleExcel = async () => {
     const { generatePO_Excel } = await import('../utils/generatePO_Excel')
     return generatePO_Excel(po)
@@ -161,8 +202,10 @@ export default function PoDetail() {
   const totals         = poTotals(po)
   const { subtotal }   = totals
   const grandTotal     = totals.total
-  // VAT / withholding can be changed while the PO is still a draft (or rejected).
-  const canEditTax     = canEdit && po.status !== 'cancelled' && ['draft', 'rejected'].includes(po.approval_status)
+  const canEditPo      = canEditData && po.status !== 'cancelled'
+  const canEditTax     = canEditPo
+  // After the Depot Manager approved, a change sends the PO back to him.
+  const editResetsApproval = ['pending_management', 'approved'].includes(po.approval_status)
 
   return (
     <div className="p-4 sm:p-6 lg:p-7 space-y-6">
@@ -198,7 +241,7 @@ export default function PoDetail() {
               ) : (
                 <span className="flex items-center gap-2">
                   {po.po_number}
-                  {canEdit && (
+                  {canEditData && (
                     <button onClick={startEditNo}
                       className="p-1 rounded-md text-neutral-300 hover:text-primary hover:bg-primary/10 transition-colors">
                       <Pencil className="w-3.5 h-3.5" />
@@ -232,6 +275,12 @@ export default function PoDetail() {
               title={hasLinkedIgi ? `${remainingQty} still to be received` : undefined}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-secondary-700 hover:bg-secondary-700/90 text-white text-xs font-bold rounded-lg transition-colors">
               <ClipboardCheck className="w-3.5 h-3.5" /> {hasLinkedIgi ? 'Create IGI for next delivery' : 'Create IGI'}
+            </button>
+          )}
+          {canEditPo && (
+            <button onClick={openEdit}
+              className="flex items-center gap-2 px-4 py-2 bg-white hover:bg-neutral-50 border border-neutral-200 text-secondary-700 text-xs font-bold rounded-lg transition-colors">
+              <Pencil className="w-3.5 h-3.5" /> Edit PO
             </button>
           )}
           <button onClick={handleExcel}
@@ -427,6 +476,69 @@ export default function PoDetail() {
       )}
 
       {dispatchForm && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"><form onSubmit={saveDispatch} className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6"><div className="flex items-center justify-between"><div><h2 className="font-extrabold text-secondary-700">Issue PO to Vendor</h2><p className="text-xs text-neutral-400">Creates the dispatch audit record required by the SOP.</p></div><button type="button" onClick={()=>setDispatchForm(null)}><X className="h-5 w-5"/></button></div><input required value={dispatchForm.dispatched_to} onChange={e=>setDispatchForm({...dispatchForm,dispatched_to:e.target.value})} placeholder="Vendor / recipient" className="w-full rounded-lg border px-3 py-2 text-sm"/><input required value={dispatchForm.dispatch_reference} onChange={e=>setDispatchForm({...dispatchForm,dispatch_reference:e.target.value})} placeholder="Email, courier, or dispatch reference" className="w-full rounded-lg border px-3 py-2 text-sm"/><button disabled={busy} className="w-full rounded-xl bg-primary py-3 font-bold text-white">Confirm Dispatch</button></form></div>}
+
+      {editForm && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4">
+          <form onSubmit={saveEdit} className="w-full max-w-5xl max-h-[90vh] overflow-y-auto space-y-4 rounded-2xl bg-white p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-extrabold text-secondary-700">Edit PO {po.po_number}</h2>
+                <p className="text-xs text-neutral-400">Items already received in an IGI keep their link to it.</p>
+              </div>
+              <button type="button" onClick={() => setEditForm(null)}><X className="h-5 w-5" /></button>
+            </div>
+            {editResetsApproval && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                This PO is already approved by the Depot Manager. Saving a change sends it back to the Depot Manager, then the MD, to approve again.
+              </p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                ['date', 'Date', 'date'],
+                ['delivery_terms', 'Delivery Terms'],
+                ['delivery_period', 'Delivery Period'],
+                ['payment_terms', 'Payment Terms'],
+                ['receipt_location', 'Receipt Location'],
+                ['comments', 'Comments'],
+              ].map(([key, label, type]) => (
+                <label key={key} className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                  {label}
+                  <input type={type || 'text'} value={editForm[key]} onChange={e => setEditForm({ ...editForm, [key]: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm font-normal normal-case text-secondary-700 outline-none focus:border-primary" />
+                </label>
+              ))}
+            </div>
+            <div className="overflow-x-auto rounded-lg border border-neutral-100">
+              <table className="w-full text-xs" style={{ minWidth: 760 }}>
+                <thead className="bg-neutral-50">
+                  <tr>{['NO', 'Item Description', 'QTY', 'Unit', 'Unit Price', 'Total', 'Remark'].map(h => (
+                    <th key={h} className="px-3 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-neutral-400">{h}</th>
+                  ))}</tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-50">
+                  {editForm.items.map((it, i) => (
+                    <tr key={it.id}>
+                      <td className="px-3 py-2 font-bold text-neutral-400">{i + 1}</td>
+                      <td className="px-3 py-2"><input required value={it.item_description} onChange={e => setEditItem(i, 'item_description', e.target.value)} className="w-full rounded border border-neutral-200 px-2 py-1.5" /></td>
+                      <td className="px-3 py-2 w-24"><input required type="number" min="0" step="any" value={it.qty} onChange={e => setEditItem(i, 'qty', e.target.value)} className="w-full rounded border border-neutral-200 px-2 py-1.5" /></td>
+                      <td className="px-3 py-2 w-24"><input value={it.unit} onChange={e => setEditItem(i, 'unit', e.target.value)} className="w-full rounded border border-neutral-200 px-2 py-1.5" /></td>
+                      <td className="px-3 py-2 w-32"><input type="number" min="0" step="any" value={it.unit_price} onChange={e => setEditItem(i, 'unit_price', e.target.value)} className="w-full rounded border border-neutral-200 px-2 py-1.5" /></td>
+                      <td className="px-3 py-2 w-32 text-right font-semibold text-secondary-700">EGP {fmt((Number(it.qty) || 0) * (Number(it.unit_price) || 0))}</td>
+                      <td className="px-3 py-2"><input value={it.remark} onChange={e => setEditItem(i, 'remark', e.target.value)} className="w-full rounded border border-neutral-200 px-2 py-1.5" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditForm(null)} disabled={busy} className="h-9 rounded-md border border-neutral-200 px-4 text-xs font-bold text-neutral-600">Cancel</button>
+              <button disabled={busy} className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-xs font-bold text-white disabled:opacity-50">
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />}Save changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {paymentForm && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"><form onSubmit={savePayment} className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6"><div className="flex items-center justify-between"><div><h2 className="font-extrabold text-secondary-700">Record Supplier Payment</h2><p className="text-xs text-neutral-400">Payment is recorded only after receiving the goods.</p></div><button type="button" onClick={()=>setPaymentForm(null)}><X className="h-5 w-5"/></button></div><select value={paymentForm.payment_method} onChange={e=>setPaymentForm({...paymentForm,payment_method:e.target.value})} className="w-full rounded-lg border px-3 py-2 text-sm"><option value="bank_transfer">Bank transfer</option><option value="check">Check</option><option value="cash">Cash</option></select><input required value={paymentForm.payment_reference} onChange={e=>setPaymentForm({...paymentForm,payment_reference:e.target.value})} placeholder="Transaction / check / receipt reference" className="w-full rounded-lg border px-3 py-2 text-sm"/><button disabled={busy} className="w-full rounded-xl bg-primary py-3 font-bold text-white">Confirm Payment</button></form></div>}
 
