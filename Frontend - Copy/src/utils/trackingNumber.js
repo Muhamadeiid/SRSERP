@@ -1,7 +1,7 @@
-// PRF and PO numbers: PRF-EG1-0225-2026 (sequence, then year).
+// PRF, PO and IGI numbers: PRF-EG1-0225-2026 (sequence, then year).
 const PATTERN = /^([A-Z]+-EG1)-(\d+)-(20\d\d)/i
 
-/** Sequence part of a PRF or PO number, or null when it is written another way. */
+/** Sequence part of a PRF, PO or IGI number, or null when it is written another way. */
 export const trackingSequence = number => {
   const m = String(number || '').match(PATTERN)
   return m ? Number(m[2]) : null

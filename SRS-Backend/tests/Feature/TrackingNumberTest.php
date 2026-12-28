@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\IncomingGoodsInspection;
 use App\Models\Prf;
 use App\Models\PurchaseOrder;
 use App\Models\User;
@@ -47,6 +48,15 @@ class TrackingNumberTest extends TestCase
         $this->assertSame('PRF-EG1-0228-2095', $done->fresh()->prf_number);
         $this->assertSame('POF-EG1-0001-2095', $po->fresh()->po_number);
         $this->assertSame('POF-EG1-0002-2095-VOID-5', $gone->fresh()->po_number);
+
+        $igi = IncomingGoodsInspection::create(['igi_number' => 'IGI-EG1-2095-0004', 'po_id' => $po->id, 'date' => '2095-01-03', 'created_by' => $user->id]);
+        $igiMigration = require database_path('migrations/2026_12_28_120000_put_year_last_in_igi_numbers.php');
+        $igiMigration->up();
+        $igiMigration->up();
+        $this->assertSame('IGI-EG1-0004-2095', $igi->fresh()->igi_number);
+        $this->assertSame('IGI-EG1-0005-2095', IncomingGoodsInspection::generateNumber(2095));
+        $igiMigration->down();
+        $this->assertSame('IGI-EG1-2095-0004', $igi->fresh()->igi_number);
 
         // Numbering carries on from the converted numbers; a cancelled PO number is used again.
         $this->assertSame('PRF-EG1-0229-2095', Prf::generateNumber(2095));

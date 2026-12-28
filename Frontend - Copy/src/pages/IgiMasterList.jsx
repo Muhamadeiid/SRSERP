@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import { Search, Download, RefreshCw, ClipboardCheck, Hourglass, CheckCircle2, XCircle, Layers, X, ChevronRight } from 'lucide-react'
 import { getIgis, IGI_STATUS_LABELS, IGI_STATUS_STYLES } from '../services/igiService'
 import { cleanPrfNumber } from '../services/prfService'
+import { trackingKey } from '../utils/trackingNumber'
 import { ageLabel } from '../components/procurement/prfListUi'
 import MasterListTabs from '../components/procurement/MasterListTabs'
 import { exportMasterList } from '../utils/exportMasterList'
 
 const fmtShort = d => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
-const numKey = s => (s || '~~~~').replace(/(\d+)/g, (_, d) => d.padStart(6, '0'))
 
 const STAGE_LABELS = {
   pending_requester: 'Requester', pending_inventory: 'Inventory', pending_quality: 'Quality',
@@ -52,7 +52,7 @@ export default function IgiMasterList() {
   const counts = useMemo(() => Object.fromEntries(TABS.map(([k, , f]) => [k, igis.filter(g => f(g) && matches(g)).length])), [igis, matches])
   const rows = useMemo(() => {
     const f = TABS.find(t => t[0] === tab)[2]
-    return igis.filter(g => f(g) && matches(g)).sort((a, b) => numKey(a.igi_number).localeCompare(numKey(b.igi_number)))
+    return igis.filter(g => f(g) && matches(g)).sort((a, b) => trackingKey(a.igi_number).localeCompare(trackingKey(b.igi_number)))
   }, [igis, tab, matches])
 
   const kpis = [

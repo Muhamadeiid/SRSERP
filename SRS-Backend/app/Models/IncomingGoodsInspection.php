@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\TrackingNumber;
 use Illuminate\Database\Eloquent\Model;
 
 class IncomingGoodsInspection extends Model
@@ -53,20 +54,11 @@ class IncomingGoodsInspection extends Model
     public static function generateNumber(?int $year = null): string
     {
         $year   = $year ?: (int) date('Y');
-        $prefix = "IGI-EG1-{$year}-";
+        $highest = static::where('igi_number', 'like', "IGI-EG1-%-{$year}")
+            ->pluck('igi_number')
+            ->map(fn (string $number) => TrackingNumber::parse($number)['sequence'] ?? 0)
+            ->max();
 
-        $last = static::where('igi_number', 'like', $prefix . '%')
-            ->orderByDesc('id')
-            ->value('igi_number');
-
-        $next = 1;
-        if ($last) {
-            $tail = substr($last, strlen($prefix));
-            if (is_numeric($tail)) {
-                $next = ((int) $tail) + 1;
-            }
-        }
-
-        return $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+        return TrackingNumber::format('IGI', ($highest ?? 0) + 1, $year);
     }
 }
