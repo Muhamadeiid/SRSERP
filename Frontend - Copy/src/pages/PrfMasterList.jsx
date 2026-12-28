@@ -8,15 +8,12 @@ import { saveAs } from 'file-saver'
 import { getPrfs, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
 import { ageLabel, initials, STATUS_DOT, isPending } from '../components/procurement/prfListUi'
 import MasterListTabs from '../components/procurement/MasterListTabs'
+import { trackingKey } from '../utils/trackingNumber'
 
 const fmtShort = (d) =>
   d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 
 
-// Tracking sort key — numeric runs padded so PRF-EG1-2026-0009 < PRF-EG1-2026-0010
-function trackingKey(s) {
-  return (s || '~~~~ZZZZ').replace(/(\d+)/g, (_, d) => d.padStart(6, '0'))
-}
 const byNumber = (a, b) => trackingKey(a.prf_number).localeCompare(trackingKey(b.prf_number))
 
 const VALID_STATUSES = new Set([

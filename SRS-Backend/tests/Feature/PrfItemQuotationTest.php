@@ -230,7 +230,7 @@ class PrfItemQuotationTest extends TestCase
         $q2 = $quote([['prf_item_id' => $items[1]->id, 'unit_price' => 4]]);
         $po1 = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q1))->assertCreated()->json('data');
         $po2 = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q2))->assertCreated()->json('data');
-        $seq = fn (string $number) => (int) substr($number, -4);
+        $seq = fn (string $number) => \App\Services\TrackingNumber::parse($number)['sequence'];
         $this->assertSame($seq($po1['po_number']) + 1, $seq($po2['po_number']));
 
         $this->assertSame('completed', $prf->fresh()->status);

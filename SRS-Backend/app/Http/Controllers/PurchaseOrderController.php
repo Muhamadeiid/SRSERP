@@ -12,6 +12,7 @@ use App\Models\ProcurementSupplier;
 use App\Models\ProcurementBudgetPlan;
 use App\Models\Notification;
 use App\Services\ProcurementSopPolicy;
+use App\Services\TrackingNumber;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -147,6 +148,9 @@ class PurchaseOrderController extends Controller
             return response()->json(['success' => false, 'message' => 'Only administrators can create purchase orders'], 403);
         }
 
+        if ($request->filled('po_number')) {
+            $request->merge(['po_number' => TrackingNumber::normalize((string) $request->input('po_number'))]);
+        }
         $v = Validator::make($request->all(), [
             'prf_id'           => 'required|exists:prfs,id',
             'po_number'        => 'nullable|string|max:64|unique:purchase_orders,po_number',
@@ -330,6 +334,9 @@ class PurchaseOrderController extends Controller
             return response()->json(['success' => false, 'message' => 'Only Procurement can change the PO status, dispatch or payment'], 403);
         }
 
+        if ($request->filled('po_number')) {
+            $request->merge(['po_number' => TrackingNumber::normalize((string) $request->input('po_number'))]);
+        }
         $v = Validator::make($request->all(), [
             'po_number'        => "nullable|string|max:64|unique:purchase_orders,po_number,{$po->id}",
             'date'             => 'nullable|date',

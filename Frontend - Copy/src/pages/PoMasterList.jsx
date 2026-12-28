@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { getPos, getPo, PO_STATUS_LABELS, PO_STATUS_STYLES } from '../services/poService'
 import { cleanPrfNumber } from '../services/prfService'
+import { trackingKey } from '../utils/trackingNumber'
 import { ageLabel } from '../components/procurement/prfListUi'
 import MasterListTabs from '../components/procurement/MasterListTabs'
 import { exportMasterList } from '../utils/exportMasterList'
@@ -13,7 +14,6 @@ import { poTotals } from '../utils/poTax'
 
 const fmtShort = d => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 const money = n => Number(n || 0).toLocaleString('en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const numKey = s => (s || '~~~~').replace(/(\d+)/g, (_, d) => d.padStart(6, '0'))
 
 // Same total as the PO page: items + VAT ± withholding tax.
 const poTotal = (po) => poTotals(po).total
@@ -65,7 +65,7 @@ export default function PoMasterList() {
   const counts = useMemo(() => Object.fromEntries(TABS.map(([k, , f]) => [k, pos.filter(p => f(p) && matches(p)).length])), [pos, matches])
   const rows = useMemo(() => {
     const f = TABS.find(t => t[0] === tab)[2]
-    return pos.filter(p => f(p) && matches(p)).sort((a, b) => numKey(a.po_number).localeCompare(numKey(b.po_number)))
+    return pos.filter(p => f(p) && matches(p)).sort((a, b) => trackingKey(a.po_number).localeCompare(trackingKey(b.po_number)))
   }, [pos, tab, matches])
 
   const live = pos.filter(p => p.status !== 'cancelled')

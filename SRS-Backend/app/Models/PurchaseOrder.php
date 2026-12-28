@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\TrackingNumber;
 use Illuminate\Database\Eloquent\Model;
 
 class PurchaseOrder extends Model
@@ -171,7 +172,7 @@ class PurchaseOrder extends Model
     }
 
     /**
-     * Next PO number: POF-EG1-{YEAR}-{SEQ4}.
+     * Next PO number: POF-EG1-{SEQ4}-{YEAR}.
      *
      * A cancelled PO gives its number back (it is renamed "<number>-VOID"),
      * so the lowest released number is used first; otherwise the highest
@@ -180,27 +181,29 @@ class PurchaseOrder extends Model
     public static function generateNumber(?int $year = null): string
     {
         $year   = $year ?: (int) date('Y');
-        $prefix = "POF-EG1-{$year}-";
 
-        $numbers = static::where('po_number', 'like', $prefix . '%')
+        $numbers = static::where('po_number', 'like', "POF-EG1-%-{$year}%")
             ->lockForUpdate()
             ->pluck('po_number');
 
         $inUse = [];
         $released = [];
         foreach ($numbers as $number) {
-            $tail = substr($number, strlen($prefix));
-            if (ctype_digit($tail)) {
-                $inUse[(int) $tail] = true;
-            } elseif (preg_match('/^(\d+)-VOID(?:-\d+)?$/', $tail, $m)) {
-                $released[] = (int) $m[1];
+            $parts = TrackingNumber::parse($number);
+            if (! $parts || $parts['year'] !== $year) {
+                continue;
+            }
+            if ($parts['suffix'] === '') {
+                $inUse[$parts['sequence']] = true;
+            } else {
+                $released[] = $parts['sequence'];
             }
         }
 
         $free = array_values(array_filter(array_unique($released), fn (int $seq) => !isset($inUse[$seq])));
         $next = $free ? min($free) : (($inUse ? max(array_keys($inUse)) : 0) + 1);
 
-        return $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+        return TrackingNumber::format('POF', $next, $year);
     }
 
     /** The number a cancelled PO keeps, freeing its own number for reuse. */

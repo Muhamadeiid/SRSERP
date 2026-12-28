@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\TrackingNumber;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -127,7 +128,7 @@ class Prf extends Model
 
     /**
      * Generate the next PRF number for the given year.
-     * Format: PRF-EG1-{YEAR}-{SEQ4}
+     * Format: PRF-EG1-{SEQ4}-{YEAR}
      *
      * Rejected / cancelled PRFs have their numbers suffixed with "-VOID"
      * so they don't consume a sequence slot. This method excludes VOID
@@ -136,23 +137,19 @@ class Prf extends Model
     public static function generateNumber(?int $year = null): string
     {
         $year   = $year ?: (int) date('Y');
-        $prefix = "PRF-EG1-{$year}-";
 
         // Use the highest numeric sequence, not the latest row. A manually
         // entered 0123 therefore makes the next automatic number 0124.
-        $highest = static::where('prf_number', 'like', $prefix . '%')
-            ->where('prf_number', 'not like', '%-VOID')
+        $highest = static::where('prf_number', 'like', "PRF-EG1-%-{$year}")
             ->pluck('prf_number')
-            ->map(fn (string $number) => substr($number, strlen($prefix)))
-            ->filter(fn (string $tail) => ctype_digit($tail))
-            ->map(fn (string $tail) => (int) $tail)
+            ->map(fn (string $number) => TrackingNumber::parse($number)['sequence'] ?? 0)
             ->max();
 
         $next = ($highest ?? 0) + 1;
 
         // Skip any number already taken (e.g. by a VOID PRF that was manually overridden)
         do {
-            $candidate = $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+            $candidate = TrackingNumber::format('PRF', $next, $year);
             if (! static::where('prf_number', $candidate)->exists()) {
                 break;
             }

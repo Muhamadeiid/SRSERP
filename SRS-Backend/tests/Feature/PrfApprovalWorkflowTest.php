@@ -175,7 +175,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($procurement);
         $this->putJson("/api/procurement/prfs/{$firstId}/tracking-no", [
             'prf_number' => '123',
-        ])->assertOk()->assertJsonPath('data.prf_number', 'PRF-EG1-2026-0123');
+        ])->assertOk()->assertJsonPath('data.prf_number', 'PRF-EG1-0123-2026');
 
         Sanctum::actingAs($requester);
         $this->postJson('/api/procurement/prfs', [
@@ -183,7 +183,7 @@ class PrfApprovalWorkflowTest extends TestCase
             'delivery_location' => 'Kozzika',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Next tracked item', 'quantity' => 1]],
-        ])->assertCreated()->assertJsonPath('data.prf_number', 'PRF-EG1-2026-0124');
+        ])->assertCreated()->assertJsonPath('data.prf_number', 'PRF-EG1-0124-2026');
     }
 
     public function test_prf_uses_the_requesters_company_contact_instead_of_login_email(): void
@@ -218,7 +218,7 @@ class PrfApprovalWorkflowTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('data.requested_by', $procurement->id)
             ->assertJsonPath('data.status', 'pending_material')
-            ->assertJsonPath('data.prf_number', 'PRF-EG1-2096-0001');
+            ->assertJsonPath('data.prf_number', 'PRF-EG1-0001-2096');
     }
 
     public function test_material_controller_can_edit_items_and_the_editor_is_audited(): void
@@ -261,7 +261,7 @@ class PrfApprovalWorkflowTest extends TestCase
         $procurement = $this->user('procurement');
         $depotManager = $this->user('depot_manager');
         $prf = Prf::create([
-            'prf_number' => 'PRF-EG1-2097-0101',
+            'prf_number' => 'PRF-EG1-0101-2097',
             'requested_by' => $requester->id,
             'date' => '2097-01-01',
             'delivery_location' => 'Kozzika',
@@ -294,7 +294,7 @@ class PrfApprovalWorkflowTest extends TestCase
     public function test_procurement_editing_an_approved_prf_sends_it_back_to_the_depot_manager(): void
     {
         $prf = Prf::create([
-            'prf_number' => 'PRF-EG1-2097-0103',
+            'prf_number' => 'PRF-EG1-0103-2097',
             'requested_by' => $this->user('staff')->id,
             'date' => '2097-01-01',
             'delivery_location' => 'Kozzika',
@@ -321,7 +321,7 @@ class PrfApprovalWorkflowTest extends TestCase
         $requester = $this->user('staff');
         $ehs = $this->user('ehs_manager');
         $prf = Prf::create([
-            'prf_number' => 'PRF-EG1-2097-0102',
+            'prf_number' => 'PRF-EG1-0102-2097',
             'requested_by' => $requester->id,
             'date' => '2097-01-02',
             'delivery_location' => 'Kozzika',
@@ -356,15 +356,15 @@ class PrfApprovalWorkflowTest extends TestCase
         $admin = $this->user('admin');
 
         $first = Prf::create([
-            'prf_number' => 'PRF-EG1-2098-0401', 'requested_by' => $requester->id,
+            'prf_number' => 'PRF-EG1-0401-2098', 'requested_by' => $requester->id,
             'date' => '2098-01-01', 'material_category' => ['Components and Parts'], 'status' => 'approved',
         ]);
         $deleted = Prf::create([
-            'prf_number' => 'PRF-EG1-2098-0402', 'requested_by' => $requester->id,
+            'prf_number' => 'PRF-EG1-0402-2098', 'requested_by' => $requester->id,
             'date' => '2098-01-02', 'material_category' => ['Components and Parts'], 'status' => 'approved',
         ]);
         $later = Prf::create([
-            'prf_number' => 'PRF-EG1-2098-0403', 'requested_by' => $requester->id,
+            'prf_number' => 'PRF-EG1-0403-2098', 'requested_by' => $requester->id,
             'date' => '2098-01-03', 'material_category' => ['Components and Parts'], 'status' => 'approved',
         ]);
 
@@ -373,9 +373,9 @@ class PrfApprovalWorkflowTest extends TestCase
             ->assertOk();
 
         $this->assertSoftDeleted('prfs', ['id' => $deleted->id]);
-        $this->assertSame('PRF-EG1-2098-0402', Prf::withTrashed()->findOrFail($deleted->id)->deleted_prf_number);
-        $this->assertSame('PRF-EG1-2098-0402', $later->fresh()->prf_number);
-        $this->assertSame('PRF-EG1-2098-0401', $first->fresh()->prf_number);
+        $this->assertSame('PRF-EG1-0402-2098', Prf::withTrashed()->findOrFail($deleted->id)->deleted_prf_number);
+        $this->assertSame('PRF-EG1-0402-2098', $later->fresh()->prf_number);
+        $this->assertSame('PRF-EG1-0401-2098', $first->fresh()->prf_number);
     }
 
     private function unreadFor(User $user, int $prfId): int

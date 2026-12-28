@@ -241,7 +241,7 @@ export default function PoNewPage() {
               <input
                 value={form.po_number}
                 onChange={e => set('po_number', e.target.value)}
-                placeholder="e.g. POF-EG1-2025-0001"
+                placeholder="e.g. POF-EG1-0001-2026"
                 className={INPUT}
               />
             </div>

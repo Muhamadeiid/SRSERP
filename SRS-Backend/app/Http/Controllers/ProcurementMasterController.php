@@ -12,6 +12,7 @@ use App\Models\ProcurementQuotation;
 use App\Models\ProcurementQuotationItem;
 use App\Models\ProcurementRejectedGood;
 use App\Models\PurchaseOrderItem;
+use App\Services\TrackingNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -56,7 +57,7 @@ class ProcurementMasterController extends Controller
         $next = (int) collect($legacy)->max(fn ($r) => (int) ($r['data']['A'] ?? 0));
 
         // A PRF already in the old Excel stays as it was there (no double counting).
-        $legacyPrfs = collect($legacy)->pluck('data.E')->filter()->map(fn ($n) => mb_strtoupper(trim($n)))->flip();
+        $legacyPrfs = collect($legacy)->pluck('data.E')->filter()->map(fn ($n) => mb_strtoupper(TrackingNumber::normalize((string) $n)))->flip();
         $rows = [];
         foreach ($this->systemRows() as $row) {
             if (isset($legacyPrfs[mb_strtoupper((string) $row['data']['E'])])) {
@@ -289,7 +290,8 @@ class ProcurementMasterController extends Controller
 
     private function prfSeq(?string $number): int
     {
-        return preg_match('/(\d+)(?:-VOID.*)?$/', (string) $number, $m) ? (int) $m[1] : PHP_INT_MAX;
+        $p = TrackingNumber::parse($number);
+        return $p ? $p['year'] * 100000 + $p['sequence'] : PHP_INT_MAX;
     }
 
     private function date($value): ?string

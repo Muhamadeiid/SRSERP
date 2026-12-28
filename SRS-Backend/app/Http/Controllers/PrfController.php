@@ -9,6 +9,7 @@ use App\Models\PrfApproval;
 use App\Models\PrfActivity;
 use App\Models\PrfItem;
 use App\Models\User;
+use App\Services\TrackingNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -844,9 +845,9 @@ class PrfController extends Controller
     {
         $input = trim($input);
         if (ctype_digit($input)) {
-            $input = "PRF-EG1-{$year}-" . str_pad($input, 4, '0', STR_PAD_LEFT);
-        } elseif (preg_match('/^PRF-EG1-(\d{4})-(\d+)$/i', $input, $matches)) {
-            $input = 'PRF-EG1-' . $matches[1] . '-' . str_pad($matches[2], 4, '0', STR_PAD_LEFT);
+            $input = TrackingNumber::format('PRF', (int) $input, $year);
+        } elseif (($parts = TrackingNumber::parse($input)) && $parts['type'] === 'PRF' && $parts['suffix'] === '') {
+            $input = TrackingNumber::normalize($input);
         } else {
             throw \Illuminate\Validation\ValidationException::withMessages(['prf_number' => 'Enter a sequence number such as 123 or a full PRF number']);
         }
@@ -984,20 +985,19 @@ class PrfController extends Controller
 
     private function closePrfTrackingGap(string $released, int $excludedId): void
     {
-        $released = preg_replace('/-VOID$/', '', trim($released));
-        if (!preg_match('/^(.*-)(\d+)$/', $released, $matches)) return;
+        $parts = TrackingNumber::parse($released);
+        if (!$parts) return;
 
-        $prefix = $matches[1];
-        $releasedSequence = (int) $matches[2];
+        $year = $parts['year'];
+        $releasedSequence = $parts['sequence'];
         $later = Prf::query()
             ->where('id', '!=', $excludedId)
-            ->where('prf_number', 'like', $prefix . '%')
-            ->where('prf_number', 'not like', '%-VOID')
+            ->where('prf_number', 'like', "PRF-EG1-%-{$year}")
             ->lockForUpdate()
             ->get(['id', 'prf_number'])
-            ->map(function (Prf $candidate) use ($prefix) {
-                $tail = substr($candidate->prf_number, strlen($prefix));
-                return ctype_digit($tail) ? ['id' => $candidate->id, 'sequence' => (int) $tail] : null;
+            ->map(function (Prf $candidate) {
+                $own = TrackingNumber::parse($candidate->prf_number);
+                return $own ? ['id' => $candidate->id, 'sequence' => $own['sequence']] : null;
             })
             ->filter(fn ($candidate) => $candidate !== null && $candidate['sequence'] > $releasedSequence)
             ->sortBy('sequence')
@@ -1008,7 +1008,7 @@ class PrfController extends Controller
         }
         foreach ($later as $candidate) {
             DB::table('prfs')->where('id', $candidate['id'])->update([
-                'prf_number' => $prefix . str_pad((string) ($candidate['sequence'] - 1), 4, '0', STR_PAD_LEFT),
+                'prf_number' => TrackingNumber::format('PRF', $candidate['sequence'] - 1, $year),
             ]);
         }
     }

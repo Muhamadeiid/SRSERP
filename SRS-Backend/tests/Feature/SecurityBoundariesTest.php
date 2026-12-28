@@ -121,7 +121,7 @@ class SecurityBoundariesTest extends TestCase
         $user = $this->user();
         $this->withToken($user->createToken('staff')->plainTextToken)
             ->postJson('/api/procurement/prfs', [
-                'prf_number' => 'PRF-EG1-2026-9999', 'material_category' => ['Tools and Equipment'],
+                'prf_number' => 'PRF-EG1-9999-2026', 'material_category' => ['Tools and Equipment'],
                 'items' => [['description' => 'Test item', 'quantity' => 1]],
             ])->assertForbidden();
         $this->assertSame(0, DB::table('prfs')->count());
@@ -136,8 +136,8 @@ class SecurityBoundariesTest extends TestCase
         }
         $this->assertFalse($access->invoke($controller, $this->user()));
         $format = new \ReflectionMethod(PrfController::class, 'normalizeTrackingNumber');
-        $this->assertSame('PRF-EG1-2026-0123', $format->invoke($controller, '123', 2026));
-        $this->assertSame('PRF-EG1-2026-0123', $format->invoke($controller, 'prf-eg1-2026-123', 2025));
+        $this->assertSame('PRF-EG1-0123-2026', $format->invoke($controller, '123', 2026));
+        $this->assertSame('PRF-EG1-0123-2026', $format->invoke($controller, 'prf-eg1-2026-123', 2025));
     }
 
     public function test_authorized_manual_and_staff_automatic_prf_creation_remain_usable(): void
@@ -148,7 +148,7 @@ class SecurityBoundariesTest extends TestCase
         Schema::table('prfs', fn (Blueprint $table) => $table->text('notes_image')->nullable());
         $buyer = $this->user('purchasing');
         $payload = ['prf_number' => '123', 'material_category' => ['Tools and Equipment'], 'items' => [['description' => 'Test item', 'quantity' => 1]]];
-        $number = 'PRF-EG1-' . now()->year . '-0123';
+        $number = 'PRF-EG1-0123-' . now()->year;
         $this->withToken($buyer->createToken('buyer')->plainTextToken)->postJson('/api/procurement/prfs', $payload)
             ->assertCreated()->assertJsonPath('data.prf_number', $number);
         $this->postJson('/api/procurement/prfs', $payload)->assertStatus(422);
@@ -158,7 +158,7 @@ class SecurityBoundariesTest extends TestCase
         auth()->forgetGuards();
         $payload['prf_number'] = '';
         $this->withToken($staff->createToken('staff')->plainTextToken)->postJson('/api/procurement/prfs', $payload)
-            ->assertCreated()->assertJsonPath('data.prf_number', 'PRF-EG1-' . now()->year . '-0124');
+            ->assertCreated()->assertJsonPath('data.prf_number', 'PRF-EG1-0124-' . now()->year);
     }
 
     public function test_signature_policy_removes_nested_victim_images_but_preserves_earned_approvals(): void
@@ -459,7 +459,7 @@ class SecurityBoundariesTest extends TestCase
         $approver = $this->user('procurement');
         Employee::create(['ibs_code' => 'SIG-1', 'name' => 'Approver', 'status' => 'on_site', 'position' => 'Buyer', 'department' => 'procurement', 'work_location' => 'Depot', 'user_id' => $approver->id, 'e_signature' => 'employee-record-signature']);
         Employee::create(['ibs_code' => 'SIG-2', 'name' => 'Requester', 'status' => 'on_site', 'position' => 'Engineer', 'department' => 'cm', 'work_location' => 'Depot', 'user_id' => $requester->id, 'e_signature' => 'older-employee-signature']);
-        $prf = \App\Models\Prf::create(['prf_number' => 'PRF-EG1-2026-0500', 'requested_by' => $requester->id, 'status' => 'pending_ehs']);
+        $prf = \App\Models\Prf::create(['prf_number' => 'PRF-EG1-0500-2026', 'requested_by' => $requester->id, 'status' => 'pending_ehs']);
         \App\Models\PrfApproval::create(['prf_id' => $prf->id, 'role' => 'procurement', 'action' => 'approved', 'approver_id' => $approver->id, 'acted_at' => now()]);
 
         $response = $this->withToken($requester->createToken('requester')->plainTextToken)

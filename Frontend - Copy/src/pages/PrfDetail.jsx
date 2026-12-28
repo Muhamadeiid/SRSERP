@@ -251,7 +251,7 @@ export default function PrfDetail() {
                 <input
                   value={numberDraft}
                   onChange={e => setNumberDraft(e.target.value)}
-                  placeholder="PRF-EG1-2026-0001"
+                  placeholder="PRF-EG1-0001-2026"
                   autoFocus
                   className="text-base font-bold px-3 py-1 border-2 border-primary rounded-lg outline-none focus:ring-2 focus:ring-primary/30 w-64"
                   onKeyDown={e => { if (e.key === 'Enter') saveNumber(); if (e.key === 'Escape') { setEditingNumber(false); setNumberDraft(prf.prf_number || '') } }}

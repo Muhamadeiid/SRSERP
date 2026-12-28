@@ -1,3 +1,4 @@
+import { trackingSequence } from './trackingNumber'
 import { saveAs } from 'file-saver'
 import { poApprovalCycle } from './poApprovalCycle'
 import { poTotals } from './poTax'
@@ -34,11 +35,10 @@ async function logoImage() {
   } catch { return null }
 }
 
-// "PRF-EG1-2026-0254" -> "PRF (254)", as the standard writes it.
+// "PRF-EG1-0254-2026" -> "PRF (254)", as the standard writes it.
 const prfLabel = number => {
-  const clean = String(number || '').replace(/-VOID.*$/, '')
-  const seq = clean.match(/(\d+)$/)
-  return seq ? `PRF (${Number(seq[1])})` : clean
+  const seq = trackingSequence(number)
+  return seq === null ? String(number || '').replace(/-VOID.*$/, '') : `PRF (${seq})`
 }
 
 export async function generatePO_Excel(po) {
