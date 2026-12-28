@@ -164,25 +164,10 @@ class PrfController extends Controller
         // How far the PRF is: items on a PO and quantity received in approved IGIs.
         $prf->setAttribute('progress', \App\Services\PrfProgress::summary($prf));
 
-        // A signature can be saved on the user account (by its owner) or on the
-        // linked employee record (by HR). Fall back to the employee record so the
-        // printed form shows the e-signature instead of just the name.
         $signedApprovers = $prf->approvals
             ->where('role', '!=', 'material_controller')
             ->pluck('approver');
-        $people = collect([$prf->requester])->merge($signedApprovers)->filter();
-        $missing = $people->filter(fn ($person) => empty($person->e_signature))->pluck('id')->unique();
-        if ($missing->isNotEmpty()) {
-            $employeeSignatures = \App\Models\Employee::whereIn('user_id', $missing)
-                ->whereNotNull('e_signature')
-                ->where('e_signature', '!=', '')
-                ->pluck('e_signature', 'user_id');
-            $people->each(function ($person) use ($employeeSignatures) {
-                if (empty($person->e_signature) && isset($employeeSignatures[$person->id])) {
-                    $person->setAttribute('e_signature', $employeeSignatures[$person->id]);
-                }
-            });
-        }
+        \App\Services\ApproverSignatures::fill(collect([$prf->requester])->merge($signedApprovers));
 
         // Material Controller approval is an audit decision only. It must never
         // attach or expose an e-signature in the PRF approval flow.

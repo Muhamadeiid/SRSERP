@@ -167,6 +167,32 @@ class PrfCompletionTest extends TestCase
         $this->assertSame('received', $fresh->status);
     }
 
+    public function test_po_and_prf_show_the_employee_record_signature_when_the_account_has_none(): void
+    {
+        [$prf] = $this->prfWithItems(1);
+        $account = $this->user('procurement');
+        $account->update(['e_signature' => 'account-signature']);
+        $depot = $this->user('depot_manager');
+        foreach ([[$account, 'older-hr-signature'], [$depot, 'hr-signature']] as [$user, $signature]) {
+            \App\Models\Employee::forceCreate([
+                'name' => $user->name, 'position' => 'Tester', 'department' => 'admin',
+                'user_id' => $user->id, 'e_signature' => $signature,
+            ]);
+        }
+        $po = PurchaseOrder::create(['prf_id' => $prf->id, 'po_number' => 'POF-T-' . Str::random(8), 'date' => '2026-12-28', 'status' => 'draft', 'created_by' => $account->id]);
+        foreach (['procurement' => $account, 'depot_manager' => $depot] as $stage => $user) {
+            \App\Models\PurchaseOrderApproval::create(['po_id' => $po->id, 'stage' => $stage, 'action' => 'approve', 'approver_id' => $user->id, 'acted_at' => now()]);
+            \App\Models\PrfApproval::create(['prf_id' => $prf->id, 'role' => $stage, 'action' => 'approved', 'approver_id' => $user->id, 'acted_at' => now()]);
+        }
+
+        Sanctum::actingAs($this->user('admin'));
+        $signatures = fn (string $url, string $key) => collect($this->getJson($url)->assertOk()->json('data.approvals'))
+            ->mapWithKeys(fn ($row) => [$row[$key] => $row['approver']['e_signature']])->all();
+        $expected = ['procurement' => 'account-signature', 'depot_manager' => 'hr-signature'];
+        $this->assertEquals($expected, $signatures("/api/procurement/pos/{$po->id}", 'stage'));
+        $this->assertEquals($expected, $signatures("/api/procurement/prfs/{$prf->id}", 'role'));
+    }
+
     public function test_prfs_that_never_had_a_po_keep_their_status(): void
     {
         Sanctum::actingAs($this->user('admin'));

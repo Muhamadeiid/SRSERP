@@ -131,6 +131,8 @@ class PurchaseOrderController extends Controller
 
         $po->load(['prf.requester:id,name,e_signature', 'creator:id,name,e_signature', 'items', 'igi:id,igi_number,status,po_id', 'igis:id,igi_number,status,approval_status,po_id,date', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier']);
         $this->attachReceived(collect([$po]));
+        // Same fallback as the PRF: the signature HR saved on the employee record.
+        \App\Services\ApproverSignatures::fill($po->approvals->pluck('approver'));
 
         return response()->json(['success' => true, 'data' => $po]);
     }
