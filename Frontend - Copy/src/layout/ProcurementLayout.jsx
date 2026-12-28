@@ -16,6 +16,7 @@ const NAV = [
   { label: 'Dashboard',    path: '/procurement',        icon: LayoutDashboard, end: true },
   { label: 'New PRF',      path: '/procurement/new',    icon: FilePlus2 },
   { label: 'Master List',  path: '/procurement/master', icon: FileSpreadsheet,             procOnly: true },
+  { label: 'Purchase Orders', path: '/procurement/master/po', icon: FileSpreadsheet,       materialOnly: true },
   { label: 'Procurement Management', path: '/procurement/records', icon: LibraryBig,        adminOnly: true },
 ]
 
@@ -26,7 +27,8 @@ export default function ProcurementLayout() {
   const { user }  = useSelector(s => s.auth)
   const isProcFull = PROC_FULL_ROLES.includes(user?.role)
   const navItems   = NAV
-    .filter(item => (!item.procOnly || isProcFull) && (!item.adminOnly || user?.role === 'admin'))
+    .filter(item => (!item.procOnly || isProcFull) && (!item.adminOnly || user?.role === 'admin')
+      && (!item.materialOnly || user?.role === 'material_controller'))
     .map(item => item.path === '/procurement' && user?.role === 'material_controller' ? { ...item, label: 'PRF Reviews' } : item)
   const sidebarW       = collapsed ? '68px' : '240px'
   const sidebarVisible = !isMobile || !collapsed

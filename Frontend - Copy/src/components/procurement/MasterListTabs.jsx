@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router-dom'
+import { useSelector } from 'react-redux'
 import { ClipboardCheck, FileSpreadsheet, ShoppingCart, Table2 } from 'lucide-react'
 
 // Switches between the PRF, PO and IGI master lists and the F09 control sheet.
@@ -10,6 +11,9 @@ const LISTS = [
 ]
 
 export default function MasterListTabs() {
+  const { user } = useSelector(s => s.auth)
+  // The Material Controller only opens the PO list (Logistics approval).
+  if (user?.role === 'material_controller') return null
   return (
     <nav aria-label="Master lists" className="inline-flex items-center gap-1 rounded-xl border border-neutral-200 bg-white p-1 shadow-sm">
       {LISTS.map(({ to, label, icon: Icon, end }) => (

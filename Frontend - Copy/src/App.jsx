@@ -416,8 +416,9 @@ export default function App() {
               <PrfMasterList />
             </ProtectedRoute>
           } />
+          {/* The Material Controller approves POs as Logistics Manager. */}
           <Route path="master/po" element={
-            <ProtectedRoute roles={PROC_FULL_ROLES} redirect="/procurement">
+            <ProtectedRoute roles={PROC_ROLES} redirect="/procurement">
               <PoMasterList />
             </ProtectedRoute>
           } />
@@ -437,7 +438,7 @@ export default function App() {
             </ProtectedRoute>
           } />
           <Route path="po/:id" element={
-            <ProtectedRoute roles={PROC_FULL_ROLES} redirect="/procurement">
+            <ProtectedRoute roles={PROC_ROLES} redirect="/procurement">
               <PoDetail />
             </ProtectedRoute>
           } />

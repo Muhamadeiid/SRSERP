@@ -127,9 +127,23 @@ class PrfCompletionTest extends TestCase
         ])->assertCreated()->json('data');
         $po = $this->createPo($prf, $quote, $items[0]);
         $this->postJson("/api/procurement/pos/{$po['id']}/submit-approval")->assertOk();
-        foreach (range(1, 3) as $stage) {
+        // Each stage from its own account; the Depot Manager is the last one.
+        $logistics = $this->user('material_controller');
+        foreach ([[$procurement, 'pending_logistics'], [$logistics, 'pending_depot'], [$depot, 'approved']] as [$approver, $next]) {
+            foreach ([$procurement, $logistics, $depot] as $other) {
+                if ($other->is($approver)) continue;
+                Sanctum::actingAs($other);
+                $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertForbidden();
+            }
+            Sanctum::actingAs($approver);
+            $this->getJson("/api/procurement/pos/{$po['id']}")->assertOk();
             $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertOk();
+            $this->assertSame($next, PurchaseOrder::find($po['id'])->approval_status);
         }
+        $this->assertSame('issued', PurchaseOrder::find($po['id'])->status);
+        Sanctum::actingAs($logistics);
+        $this->putJson("/api/procurement/pos/{$po['id']}", ['comments' => 'no'])->assertForbidden();
+        Sanctum::actingAs($this->user('admin'));
         PurchaseOrder::whereKey($po['id'])->update(['status' => 'received']);
         $this->approvedIgi($po, 1);
         $lineId = PurchaseOrder::find($po['id'])->items()->value('id');
@@ -145,8 +159,8 @@ class PrfCompletionTest extends TestCase
         $this->assertSame($lineId, $fresh->items()->value('id'));
         $this->assertEquals(7, $fresh->items()->value('unit_price'));
         $this->assertTrue(\App\Models\IgiItem::where('po_item_id', $lineId)->exists());
-        $this->assertSame(1, $fresh->approvals->where('action', 'approve')->count()); // procurement only
-        $this->assertSame(2, $fresh->approvals->where('action', 'superseded')->count());
+        $this->assertSame(2, $fresh->approvals->where('action', 'approve')->count()); // procurement and logistics
+        $this->assertSame(1, $fresh->approvals->where('action', 'superseded')->count());
 
         // A line already received in an IGI cannot be removed.
         $this->putJson("/api/procurement/pos/{$po['id']}", ['items' => [[
@@ -159,8 +173,6 @@ class PrfCompletionTest extends TestCase
         $this->putJson("/api/procurement/pos/{$po['id']}", ['status' => 'cancelled'])->assertForbidden();
 
         // Approved again, it keeps its delivery status.
-        $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertOk();
-        Sanctum::actingAs($this->user('admin'));
         $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertOk();
         $fresh = PurchaseOrder::find($po['id']);
         $this->assertSame('approved', $fresh->approval_status);

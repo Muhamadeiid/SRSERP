@@ -24,7 +24,8 @@ class PurchaseOrderController extends Controller
     private function canAccess(): bool
     {
         $role = auth()->user()?->role;
-        return in_array($role, ['admin', 'depot_manager', 'procurement', 'purchasing'], true)
+        // The Material Controller is the Logistics Manager in the PO approval cycle.
+        return in_array($role, ['admin', 'depot_manager', 'material_controller', 'procurement', 'purchasing'], true)
             || auth()->user()?->isAdmin();
     }
 
@@ -568,7 +569,7 @@ class PurchaseOrderController extends Controller
         });
     }
 
-    /** The Depot Manager and MD approvals no longer match the PO: they approve it again. */
+    /** The final approval no longer matches the PO: the Depot Manager approves it again. */
     private function sendBackToDepot(PurchaseOrder $po): void
     {
         $user = auth()->user();
@@ -666,9 +667,13 @@ class PurchaseOrderController extends Controller
         abort_if($po->status === 'cancelled', 422, 'Cancelled purchase orders cannot be approved');
         $user = auth()->user();
         $data = $request->validate(['action' => 'required|in:approve,reject', 'comment' => 'nullable|string|max:2000']);
+        // Procurement -> Logistics Manager (the Material Controller account) -> Depot
+        // Manager, who is the last approval: the MD has no account (decision of 2026-12-28).
         $stages = [
-            'pending_procurement' => ['stage'=>'procurement','next'=>'pending_depot','allowed'=>fn()=> $user->isAdmin() || in_array($user->role,['procurement','purchasing'],true)],
-            'pending_depot' => ['stage'=>'depot_manager','next'=>'pending_management','allowed'=>fn()=> $user->isAdmin() || $user->role==='depot_manager'],
+            'pending_procurement' => ['stage'=>'procurement','next'=>'pending_logistics','allowed'=>fn()=> $user->isAdmin() || in_array($user->role,['procurement','purchasing'],true)],
+            'pending_logistics' => ['stage'=>'logistics_manager','next'=>'pending_depot','allowed'=>fn()=> $user->isAdmin() || $user->role==='material_controller'],
+            'pending_depot' => ['stage'=>'depot_manager','next'=>'approved','allowed'=>fn()=> $user->isAdmin() || $user->role==='depot_manager'],
+            // Only POs already waiting for the old MD stage when it was removed.
             'pending_management' => ['stage'=>'managing_director','next'=>'approved','allowed'=>fn()=> $user->isAdmin()],
         ];
         $stage = $stages[$po->approval_status] ?? null;
@@ -690,10 +695,10 @@ class PurchaseOrderController extends Controller
                 // A PO approved again after a change keeps its delivery status.
                 if ($stage['next']==='approved' && $po->status === 'draft') $values['status']='issued';
                 $po->update($values);
-                if ($stage['next'] === 'pending_depot') {
+                if ($stage['next'] === 'pending_logistics') {
+                    Notification::notifyRole('material_controller', 'po_approval_required', 'Purchase Order awaiting Logistics approval', "PO {$po->po_number} requires your approval as Logistics Manager.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
+                } elseif ($stage['next'] === 'pending_depot') {
                     Notification::notifyRole('depot_manager', 'po_approval_required', 'Purchase Order awaiting Depot approval', "PO {$po->po_number} requires your approval.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
-                } elseif ($stage['next'] === 'pending_management') {
-                    Notification::notifyRole('admin', 'po_approval_required', 'Purchase Order awaiting Management approval', "PO {$po->po_number} requires final approval.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
                 } elseif ($stage['next'] === 'approved') {
                     Notification::notifyUser($po->created_by, 'po_approved', 'Purchase Order approved', "PO {$po->po_number} is approved and ready to dispatch.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
                 }

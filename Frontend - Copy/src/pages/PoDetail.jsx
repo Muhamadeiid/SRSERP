@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { Loader2, ArrowLeft, FileText, Printer, ClipboardCheck, Pencil, Check, X, FileSpreadsheet } from 'lucide-react'
+import { Loader2, ArrowLeft, FileText, ClipboardCheck, Pencil, Check, X, FileSpreadsheet } from 'lucide-react'
 import { decidePo, getPo, submitPoApproval, updatePo, PO_STATUS_LABELS, PO_STATUS_STYLES } from '../services/poService'
 import { IGI_STATUS_LABELS, IGI_STATUS_STYLES } from '../services/igiService'
 import { poApprovalCycle } from '../utils/poApprovalCycle'
@@ -36,6 +36,7 @@ export default function PoDetail() {
   // status, dispatch and payment stay with Procurement.
   const canEditData   = canEdit || user?.role === 'depot_manager'
   const canApproveStage = (po?.approval_status === 'pending_procurement' && ['admin','procurement','purchasing'].includes(user?.role))
+    || (po?.approval_status === 'pending_logistics' && ['admin','material_controller'].includes(user?.role))
     || (po?.approval_status === 'pending_depot' && ['admin','depot_manager'].includes(user?.role))
     || (po?.approval_status === 'pending_management' && user?.role === 'admin')
   // A PO can arrive in several deliveries: one IGI per delivery until nothing is left.
@@ -81,7 +82,7 @@ export default function PoDetail() {
 
   const saveTax = async (patch) => {
     if (['pending_management', 'approved'].includes(po.approval_status)
-      && !window.confirm('Changing the tax sends this PO back to the Depot Manager, then the MD, to approve again. Continue?')) return
+      && !window.confirm('Changing the tax sends this PO back to the Depot Manager to approve again. Continue?')) return
     setSavingTax(true)
     try {
       // Send both choices so an older PO switches fully to the rates.
@@ -179,11 +180,6 @@ export default function PoDetail() {
     return generatePO_Excel(po)
   }
 
-  const handleWord = async () => {
-    const { generatePO } = await import('../utils/generatePO')
-    return generatePO(po)
-  }
-
   if (loading) return (
     <div className="flex items-center justify-center py-32">
       <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -204,6 +200,7 @@ export default function PoDetail() {
   const grandTotal     = totals.total
   const canEditPo      = canEditData && po.status !== 'cancelled'
   const canEditTax     = canEditPo
+  const goodsReceived  = ['received', 'completed'].includes(po.status)
   // After the Depot Manager approved, a change sends the PO back to him.
   const editResetsApproval = ['pending_management', 'approved'].includes(po.approval_status)
 
@@ -286,10 +283,6 @@ export default function PoDetail() {
           <button onClick={handleExcel}
             className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition-colors">
             <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
-          </button>
-          <button onClick={handleWord}
-            className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-bold rounded-lg transition-colors">
-            <Printer className="w-3.5 h-3.5" /> Word (.docx)
           </button>
         </div>
       </div>
@@ -405,13 +398,12 @@ export default function PoDetail() {
         <div className="px-5 py-3 border-b border-neutral-100 bg-neutral-50/50">
           <p className="text-xs font-bold text-secondary-700">Signatures{cycle.isDraft ? ' - DRAFT' : ''}</p>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-5 divide-y md:divide-y-0 md:divide-x divide-neutral-100">
+        <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-neutral-100">
           {[
             ['Requester', po.prf?.prf_number, null, null, true],
             ['Procurement', cycle.approval('procurement')?.approver?.name, cycle.approval('procurement')?.approver?.e_signature, cycle.approval('procurement')?.acted_at],
-            ['Logistics Manager', null, null, null],
+            ['Logistics Manager', cycle.approval('logistics_manager')?.approver?.name, cycle.approval('logistics_manager')?.approver?.e_signature, cycle.approval('logistics_manager')?.acted_at],
             ['Depot Manager', cycle.approval('depot_manager')?.approver?.name, cycle.approval('depot_manager')?.approver?.e_signature, cycle.approval('depot_manager')?.acted_at],
-            ['MD', cycle.approval('managing_director')?.approver?.name, cycle.approval('managing_director')?.approver?.e_signature, cycle.approval('managing_director')?.acted_at],
           ].map(([label, name, signature, date, isRequester]) => (
             <div key={label} className="px-4 py-6 text-center">
               <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider mb-2">{label}</p>
@@ -424,7 +416,8 @@ export default function PoDetail() {
       </div>
 
       {/* Status actions */}
-      {(canEdit || canApproveStage) && !['cancelled', 'received', 'completed'].includes(po.status) && (
+      {/* A received PO changed after approval still needs the Depot Manager's approval again. */}
+      {po.status !== 'cancelled' && (canApproveStage || (canEdit && !goodsReceived)) && (
         <div className="bg-white rounded-2xl border border-neutral-100 p-5 flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs font-bold text-secondary-700">Update Status</p>
           <div className="flex gap-2 flex-wrap">
@@ -447,11 +440,11 @@ export default function PoDetail() {
                 Mark as Received
               </button>
             )}
-            {canEdit && !confirmCancel && <button onClick={() => setConfirmCancel(true)} disabled={busy}
+            {canEdit && !goodsReceived && !confirmCancel && <button onClick={() => setConfirmCancel(true)} disabled={busy}
               className="px-4 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors disabled:opacity-50">
               Cancel PO
             </button>}
-            {canEdit && confirmCancel && (
+            {canEdit && !goodsReceived && confirmCancel && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5">
                 <span className="text-xs text-red-700">Cancel this PO only? The PRF stays open and {po.po_number} goes to the next PO.</span>
                 <button onClick={() => { setConfirmCancel(false); changeStatus('cancelled') }} disabled={busy}
@@ -489,7 +482,7 @@ export default function PoDetail() {
             </div>
             {editResetsApproval && (
               <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                This PO is already approved by the Depot Manager. Saving a change sends it back to the Depot Manager, then the MD, to approve again.
+                This PO is already approved by the Depot Manager. Saving a change sends it back to the Depot Manager to approve again.
               </p>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

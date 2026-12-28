@@ -24,15 +24,7 @@ const FOOTER = '&L&"-,Bold"&12Document No: SRS-PRC-P01-F07 | Rev.: 02  | Rev. Da
 
 const COL = 'ABCDEFGHIJK'
 const at = (c, r) => `${COL[c - 1]}${r}`
-const pxWidth = chars => Math.round(chars * 7 + 5)
 const num = v => (v === null || v === undefined || v === '' ? null : Number(v))
-
-function dataUriImage(value) {
-  if (!value || typeof value !== 'string' || !value.startsWith('data:image/')) return null
-  const ext = value.slice(11, value.indexOf(';')).replace('jpg', 'jpeg')
-  if (!['png', 'jpeg', 'gif'].includes(ext)) return null
-  return { base64: value, extension: ext }
-}
 
 async function logoImage() {
   try {
@@ -40,12 +32,6 @@ async function logoImage() {
     if (!res.ok) return null
     return { buffer: await res.arrayBuffer(), extension: 'png' }
   } catch { return null }
-}
-
-const shortDate = d => {
-  if (!d) return ''
-  const x = new Date(d)
-  return `${x.getDate()}/${x.getMonth() + 1}/${x.getFullYear()}`
 }
 
 // "PRF-EG1-2026-0254" -> "PRF (254)", as the standard writes it.
@@ -239,31 +225,22 @@ export async function generatePO_Excel(po) {
   edges(`D${R(26)}`, `J${R(26)}`, { bottom: THIN })
 
   // ── Signatures (rows 27-29) ──────────────────────────────────────────────
+  // The sheet goes out without signatures, names or dates: approvals stay in
+  // the system and the boxes are left empty (decision of 2026-12-28).
   const sigs = [
-    { range: ['A', 'C'], label: 'Requester ', approval: null, text: prfLabel(po.prf?.prf_number) },
-    { range: ['D', 'D'], label: 'Procurement', approval: cycle.approval('procurement') },
-    { range: ['E', 'F'], label: 'Logistics Manager / Inventory', approval: null },
-    { range: ['G', 'H'], label: 'Depot Manager', approval: cycle.approval('depot_manager') },
-    { range: ['I', 'J'], label: 'MD', approval: cycle.approval('managing_director') },
+    { range: ['A', 'C'], label: 'Requester ', text: prfLabel(po.prf?.prf_number) },
+    { range: ['D', 'D'], label: 'Procurement' },
+    { range: ['E', 'F'], label: 'Logistics Manager / Inventory' },
+    { range: ['G', 'H'], label: 'Depot Manager' },
+    { range: ['I', 'J'], label: 'MD' },
   ]
   const year = po.date ? new Date(po.date).getFullYear() : new Date().getFullYear()
   const head = R(27), signRow = R(28), dateRow = R(29)
-  sigs.forEach(({ range: [from, to], label, approval, text }) => {
+  sigs.forEach(({ range: [from, to], label, text }) => {
     const span = (r, opts) => (from === to ? (box(`${from}${r}`), cell(`${from}${r}`, opts)) : merged(`${from}${r}`, `${to}${r}`, opts))
     span(head, { value: label, fill: GREY, align: { ...center, wrapText: label !== 'Depot Manager' && label !== 'MD' && label !== 'Requester ' }, numFmt: label === 'Depot Manager' ? DATE : undefined })
-    const image = dataUriImage(approval?.approver?.e_signature)
-    span(signRow, { value: text ?? (approval && !image ? approval.approver?.name ?? '' : ''), align: center })
-    span(dateRow, { value: approval?.acted_at ? shortDate(approval.acted_at) : `/${year}`, align: { horizontal: 'right', wrapText: from === 'A' } })
-    if (image) {
-      const c0 = COL.indexOf(from), c1 = COL.indexOf(to)
-      const spanPx = WIDTHS.slice(c0, c1 + 1).reduce((s, w) => s + pxWidth(w), 0)
-      const w = 110, h = 46
-      const startPx = Math.max(0, (spanPx - w) / 2)
-      // Walk the start offset into the right column.
-      let col = c0, rest = startPx
-      while (col < c1 && rest > pxWidth(WIDTHS[col])) { rest -= pxWidth(WIDTHS[col]); col++ }
-      ws.addImage(wb.addImage(image), { tl: { col: col + rest / pxWidth(WIDTHS[col]), row: signRow - 1 + 0.08 }, ext: { width: w, height: h }, editAs: 'oneCell' })
-    }
+    span(signRow, { value: text ?? '', align: center })
+    span(dateRow, { value: `/${year}`, align: { horizontal: 'right', wrapText: from === 'A' } })
   })
   ;[head, signRow, dateRow].forEach(r => edges(`K${r}`, null, { left: THIN }))
   edges(`A${R(30)}`, `J${R(30)}`, { top: THIN })

@@ -22,7 +22,7 @@ const inApproval = po => String(po.approval_status || '').startsWith('pending')
 const supplierOf = po => po.selected_quotation?.supplier?.company_name || po.vendor || '—'
 
 const APPROVAL_LABELS = {
-  draft: 'Not submitted', pending_procurement: 'Procurement', pending_depot: 'Depot Manager',
+  draft: 'Not submitted', pending_procurement: 'Procurement', pending_logistics: 'Logistics Manager', pending_depot: 'Depot Manager',
   pending_management: 'Management', approved: 'Approved', rejected: 'Rejected',
 }
 const APPROVAL_STYLES = {
