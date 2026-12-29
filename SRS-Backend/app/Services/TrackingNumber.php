@@ -15,13 +15,15 @@ class TrackingNumber
     }
 
     /** @return array{type: string, sequence: int, year: int, suffix: string}|null */
-    public static function parse(?string $number): ?array
+    public static function parse(?string $number, ?int $year = null): ?array
     {
         if (! preg_match('/^(PRF|POF|IGI)-EG1-(\d+)-(\d+)(-VOID(?:-\d+)?)?$/i', trim((string) $number), $m)) {
             return null;
         }
         $isYear = fn (string $part) => preg_match('/^20\d\d$/', $part) === 1;
-        if ($isYear($m[3])) {
+        if ($year !== null && (int) $m[3] !== $year && (int) $m[2] === $year) {
+            [$sequence, $year] = [$m[3], $m[2]];
+        } elseif ($isYear($m[3])) {
             [$sequence, $year] = [$m[2], $m[3]];
         } elseif ($isYear($m[2])) {
             [$year, $sequence] = [$m[2], $m[3]];

@@ -182,14 +182,16 @@ class PurchaseOrder extends Model
     {
         $year   = $year ?: (int) date('Y');
 
-        $numbers = static::where('po_number', 'like', "POF-EG1-%-{$year}%")
+        $numbers = static::where(fn ($query) => $query
+            ->where('po_number', 'like', "POF-EG1-%-{$year}%")
+            ->orWhere('po_number', 'like', "POF-EG1-{$year}-%"))
             ->lockForUpdate()
             ->pluck('po_number');
 
         $inUse = [];
         $released = [];
         foreach ($numbers as $number) {
-            $parts = TrackingNumber::parse($number);
+            $parts = TrackingNumber::parse($number, $year);
             if (! $parts || $parts['year'] !== $year) {
                 continue;
             }

@@ -140,9 +140,11 @@ class Prf extends Model
 
         // Use the highest numeric sequence, not the latest row. A manually
         // entered 0123 therefore makes the next automatic number 0124.
-        $highest = static::where('prf_number', 'like', "PRF-EG1-%-{$year}")
+        $highest = static::where(fn ($query) => $query
+            ->where('prf_number', 'like', "PRF-EG1-%-{$year}")
+            ->orWhere('prf_number', 'like', "PRF-EG1-{$year}-%"))
             ->pluck('prf_number')
-            ->map(fn (string $number) => TrackingNumber::parse($number)['sequence'] ?? 0)
+            ->map(fn (string $number) => TrackingNumber::parse($number, $year)['sequence'] ?? 0)
             ->max();
 
         $next = ($highest ?? 0) + 1;

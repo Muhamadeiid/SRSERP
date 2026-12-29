@@ -54,9 +54,11 @@ class IncomingGoodsInspection extends Model
     public static function generateNumber(?int $year = null): string
     {
         $year   = $year ?: (int) date('Y');
-        $highest = static::where('igi_number', 'like', "IGI-EG1-%-{$year}")
+        $highest = static::where(fn ($query) => $query
+            ->where('igi_number', 'like', "IGI-EG1-%-{$year}")
+            ->orWhere('igi_number', 'like', "IGI-EG1-{$year}-%"))
             ->pluck('igi_number')
-            ->map(fn (string $number) => TrackingNumber::parse($number)['sequence'] ?? 0)
+            ->map(fn (string $number) => TrackingNumber::parse($number, $year)['sequence'] ?? 0)
             ->max();
 
         return TrackingNumber::format('IGI', ($highest ?? 0) + 1, $year);

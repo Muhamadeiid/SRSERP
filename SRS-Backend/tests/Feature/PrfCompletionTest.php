@@ -158,7 +158,9 @@ class PrfCompletionTest extends TestCase
             }
             Sanctum::actingAs($approver);
             $this->getJson("/api/procurement/pos/{$po['id']}")->assertOk();
-            $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertOk();
+            $decision = ['action' => 'approve', 'expected_stage' => PurchaseOrder::find($po['id'])->approval_status];
+            $this->postJson("/api/procurement/pos/{$po['id']}/decision", $decision)->assertOk();
+            $this->postJson("/api/procurement/pos/{$po['id']}/decision", $decision)->assertStatus(409);
             $this->assertSame($next, PurchaseOrder::find($po['id'])->approval_status);
         }
         $this->assertSame('issued', PurchaseOrder::find($po['id'])->status);
@@ -169,19 +171,19 @@ class PrfCompletionTest extends TestCase
         $this->approvedIgi($po, 1);
         $lineId = PurchaseOrder::find($po['id'])->items()->value('id');
 
-        // Procurement changes the price: the line keeps its id (IGI link), the PO goes back to the Depot Manager.
+        // The line keeps its IGI link, but approvals restart on the new price.
         Sanctum::actingAs($procurement);
         $this->putJson("/api/procurement/pos/{$po['id']}", ['items' => [[
             'id' => $lineId, 'prf_item_id' => $items[0]->id, 'item_description' => 'Item 1', 'qty' => 2, 'unit_price' => 7,
         ]]])->assertOk();
         $fresh = PurchaseOrder::with('approvals')->find($po['id']);
-        $this->assertSame('pending_depot', $fresh->approval_status);
+        $this->assertSame('pending_procurement', $fresh->approval_status);
         $this->assertSame('received', $fresh->status);
         $this->assertSame($lineId, $fresh->items()->value('id'));
         $this->assertEquals(7, $fresh->items()->value('unit_price'));
         $this->assertTrue(\App\Models\IgiItem::where('po_item_id', $lineId)->exists());
-        $this->assertSame(2, $fresh->approvals->where('action', 'approve')->count()); // procurement and logistics
-        $this->assertSame(1, $fresh->approvals->where('action', 'superseded')->count());
+        $this->assertSame(0, $fresh->approvals->where('action', 'approve')->count());
+        $this->assertSame(3, $fresh->approvals->where('action', 'superseded')->count());
 
         // A line already received in an IGI cannot be removed.
         $this->putJson("/api/procurement/pos/{$po['id']}", ['items' => [[

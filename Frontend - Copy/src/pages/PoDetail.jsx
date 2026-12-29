@@ -120,7 +120,7 @@ export default function PoDetail() {
 
   const approvalDecision = async action => {
     setBusy(true)
-    try { await decidePo(id,{action}); setPo(null); setPo((await getPo(id))?.data ?? null) } catch(e){ alert(e.message) } finally { setBusy(false) }
+    try { await decidePo(id,{action, expected_stage: po.approval_status}); setPo(null); setPo((await getPo(id))?.data ?? null) } catch(e){ alert(e.message) } finally { setBusy(false) }
   }
 
   const saveDispatch = async e => {

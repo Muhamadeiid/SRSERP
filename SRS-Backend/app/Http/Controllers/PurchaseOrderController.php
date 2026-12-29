@@ -383,8 +383,7 @@ class PurchaseOrderController extends Controller
 
         $data = $v->validated();
 
-        // Commercial data can change at every stage; once the Depot Manager has
-        // approved, a change sends the PO back to him (decision of 2026-12-28).
+        // Compare commercial data so an edit can invalidate earlier approvals.
         $approvalBefore = $po->approval_status;
         $signedBefore = $this->commercialSnapshot($po);
         // A PO made from an item-level quotation stays tied to that quotation.
@@ -561,9 +560,9 @@ class PurchaseOrderController extends Controller
             }
 
             $po->refresh();
-            if (in_array($approvalBefore, ['pending_management', 'approved'], true)
+            if (in_array($approvalBefore, ['pending_logistics', 'pending_depot', 'pending_management', 'approved'], true)
                 && $this->commercialSnapshot($po) !== $signedBefore) {
-                $this->sendBackToDepot($po);
+                $this->restartApproval($po);
             }
 
             // A cancelled PO or changed items can move the PRF back or forward.
@@ -576,21 +575,20 @@ class PurchaseOrderController extends Controller
         });
     }
 
-    /** The final approval no longer matches the PO: the Depot Manager approves it again. */
-    private function sendBackToDepot(PurchaseOrder $po): void
+    /** Prior approvals apply to the old commercial data. */
+    private function restartApproval(PurchaseOrder $po): void
     {
         $user = auth()->user();
         PurchaseOrderApproval::where('po_id', $po->id)
-            ->whereIn('stage', ['depot_manager', 'managing_director'])
             ->where('action', 'approve')
             ->update(['action' => 'superseded']);
         PurchaseOrderApproval::create([
-            'po_id' => $po->id, 'stage' => 'depot_manager', 'action' => 'changed', 'approver_id' => $user->id,
-            'comment' => 'PO changed after approval; back to the Depot Manager.', 'acted_at' => now(),
+            'po_id' => $po->id, 'stage' => 'procurement', 'action' => 'changed', 'approver_id' => $user->id,
+            'comment' => 'Commercial data changed; approval restarted.', 'acted_at' => now(),
         ]);
-        $po->update(['approval_status' => 'pending_depot']);
+        $po->update(['approval_status' => 'pending_procurement']);
         Notification::resolveFor('purchase_order_id', $po->id);
-        Notification::notifyRole('depot_manager', 'po_approval_required', 'Purchase Order changed — approval needed',
+        Notification::notifyRole('procurement', 'po_approval_required', 'Purchase Order changed — approval needed',
             "{$user->name} changed PO {$po->po_number}. It needs your approval again.",
             ['purchase_order_id' => $po->id, 'path' => "/purchase-order/{$po->id}"], true);
     }
@@ -666,7 +664,12 @@ class PurchaseOrderController extends Controller
 
     public function decide(Request $request, PurchaseOrder $po): JsonResponse
     {
-        return DB::transaction(fn () => $this->decideLocked($request, PurchaseOrder::whereKey($po->id)->lockForUpdate()->firstOrFail()));
+        $expectedStage = $request->input('expected_stage', $po->approval_status);
+        return DB::transaction(function () use ($request, $po, $expectedStage) {
+            $locked = PurchaseOrder::whereKey($po->id)->lockForUpdate()->firstOrFail();
+            abort_if($locked->approval_status !== $expectedStage, 409, 'The approval stage changed. Refresh the PO and try again.');
+            return $this->decideLocked($request, $locked);
+        });
     }
 
     private function decideLocked(Request $request, PurchaseOrder $po): JsonResponse
