@@ -273,12 +273,41 @@ export default function IgiDetail() {
       </div>
 
       {/* Status actions */}
+      {canEdit && igi.approval_status === 'draft' && (igi.items ?? []).some(item => ['compliant_po', 'compliant_technical', 'compliant_ehs'].some(key => item[key] == null)) && (
+        <form className="space-y-3 rounded-lg border bg-white p-4" onSubmit={async e => {
+          e.preventDefault()
+          const checks = new FormData(e.currentTarget)
+          setBusy(true)
+          try {
+            const items = igi.items.map(item => ({ ...item, ...Object.fromEntries(
+              ['compliant_po', 'compliant_technical', 'compliant_ehs'].map(key => [key, checks.get(`${item.id}:${key}`) === 'yes'])
+            ) }))
+            const response = await updateIgi(id, { items })
+            setIgi(response.data)
+            if (items.every(item => item.compliant_po && item.compliant_technical && item.compliant_ehs)) {
+              await submitIgiApproval(id)
+              setIgi((await getIgi(id)).data)
+            }
+          } catch (error) { alert(error.message) } finally { setBusy(false) }
+        }}>
+          <h2 className="font-semibold">Inspection checks</h2>
+          {igi.items.map(item => <fieldset key={item.id} className="flex flex-wrap gap-3 border-b pb-2">
+            <legend className="text-sm font-semibold">{item.description}</legend>
+            {Object.entries({ compliant_po: 'PO', compliant_technical: 'Technical', compliant_ehs: 'EHS' }).map(([key, label]) =>
+              <label key={key} className="text-xs">{label} <select required className="rounded border p-1" name={`${item.id}:${key}`} defaultValue={item[key] == null ? '' : item[key] ? 'yes' : 'no'}>
+                <option value="">Select</option><option value="yes">Compliant</option><option value="no">Non-compliant</option>
+              </select></label>
+            )}
+          </fieldset>)}
+          <button disabled={busy} className="rounded bg-primary px-3 py-2 text-sm text-white">Save inspection checks</button>
+        </form>
+      )}
       {user && igi.status !== 'approved' && igi.status !== 'rejected' && (
         <div className="bg-white rounded-2xl border border-neutral-100 p-5 flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs font-bold text-secondary-700">Update Status</p>
           <div className="flex gap-2 flex-wrap">
             {canEdit && igi.approval_status === 'draft' && (
-              <button onClick={submitApproval} disabled={busy}
+              <button onClick={submitApproval} disabled={busy || (igi.items ?? []).some(item => ['compliant_po', 'compliant_technical', 'compliant_ehs'].some(key => item[key] == null))}
                 className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50">
                 Submit Signature Cycle
               </button>

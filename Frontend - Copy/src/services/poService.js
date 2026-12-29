@@ -27,6 +27,8 @@ export const getPos    = (params = {}) => {
 }
 
 export const getPo     = (id)     => request(`/procurement/pos/${id}`)
+export const recordPoDelivery = (id, items) => request(`/procurement/pos/${id}/deliveries`, { method: 'POST', body: JSON.stringify({ items }) })
+export const decidePoDelivery = (id, batch, accepted) => request(`/procurement/pos/${id}/deliveries/${batch}/decision`, { method: 'POST', body: JSON.stringify({ accepted }) })
 export const createPo  = (data)   => request('/procurement/pos',        { method: 'POST', body: JSON.stringify(data) })
 export const updatePo  = (id, data) => request(`/procurement/pos/${id}`, { method: 'PUT',  body: JSON.stringify(data) })
 export const submitPoApproval = id => request(`/procurement/pos/${id}/submit-approval`, { method: 'POST' })

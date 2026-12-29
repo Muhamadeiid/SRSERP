@@ -216,6 +216,8 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::get('/pos',          [PurchaseOrderController::class, 'index']);
         Route::post('/pos',         [PurchaseOrderController::class, 'store']);
         Route::get('/pos/{po}',     [PurchaseOrderController::class, 'show']);
+        Route::post('/pos/{po}/deliveries', [PurchaseOrderController::class, 'recordDelivery']);
+        Route::post('/pos/{po}/deliveries/{batchId}/decision', [PurchaseOrderController::class, 'decideDelivery']);
         Route::put('/pos/{po}',     [PurchaseOrderController::class, 'update']);
         Route::post('/pos/{po}/submit-approval', [PurchaseOrderController::class, 'submitForApproval']);
         Route::post('/pos/{po}/decision', [PurchaseOrderController::class, 'decide']);

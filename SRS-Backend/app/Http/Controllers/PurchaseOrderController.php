@@ -128,13 +128,16 @@ class PurchaseOrderController extends Controller
     public function show(PurchaseOrder $po): JsonResponse
     {
         if (! $this->canAccess()) {
-            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+            abort_unless((int) $po->prf?->requested_by === (int) auth()->id() && $po->delivery_batches, 403);
+            $po->load('items:id,po_id,item_description,qty,unit');
+            return response()->json(['data' => $po->only(['id', 'po_number', 'status', 'delivery_batches', 'items']) + ['receipt_only' => true]]);
         }
 
         $po->load(['prf.requester:id,name,e_signature', 'creator:id,name,e_signature', 'items', 'igi:id,igi_number,status,po_id', 'igis:id,igi_number,status,approval_status,po_id,date', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier']);
         $this->attachReceived(collect([$po]));
         // Same fallback as the PRF: the signature HR saved on the employee record.
         \App\Services\ApproverSignatures::fill($po->approvals->pluck('approver'));
+        $po->makeVisible('delivery_batches');
 
         return response()->json(['success' => true, 'data' => $po]);
     }
@@ -142,6 +145,83 @@ class PurchaseOrderController extends Controller
     // ─────────────────────────────────────────────────────────────
     //  STORE  — creates a PO from an approved PRF
     // ─────────────────────────────────────────────────────────────
+    public function recordDelivery(Request $request, PurchaseOrder $po): JsonResponse
+    {
+        abort_unless($this->canManage(), 403);
+        $data = $request->validate([
+            'items' => 'required|array|min:1|max:200',
+            'items.*.id' => 'required|integer|distinct',
+            'items.*.qty' => 'required|numeric|min:0.001|decimal:0,3',
+        ]);
+        return DB::transaction(function () use ($po, $data) {
+            $po = PurchaseOrder::with(['items', 'prf'])->lockForUpdate()->findOrFail($po->id);
+            abort_unless($po->approval_status === 'approved' && in_array($po->status, ['issued', 'received'], true) && $po->dispatched_at && $po->prf?->requested_by, 422, 'The PO must be approved, dispatched and linked to a requester');
+            $this->attachReceived(collect([$po]));
+            $batches = $po->delivery_batches ?? [];
+            foreach ($data['items'] as $line) {
+                $item = $po->items->find($line['id']);
+                $reserved = collect($batches)->where('status', 'pending')->flatMap(fn ($batch) => $batch['items'])
+                    ->where('id', $line['id'])->sum('qty');
+                abort_unless($item && round($line['qty'] + $reserved + $item->received_qty - $item->qty, 3) <= 0, 422, 'Delivery exceeds the outstanding quantity');
+            }
+            $batchId = (string) \Illuminate\Support\Str::uuid();
+            $lines = array_map(fn ($line) => $line + ['description' => $po->items->find($line['id'])->item_description], $data['items']);
+            $batches[] = ['id' => $batchId, 'status' => 'pending', 'items' => $lines, 'created_at' => now()->toISOString(), 'created_by' => auth()->id()];
+            $po->delivery_batches = $batches;
+            $po->save();
+            Notification::notifyUser($po->prf->requested_by, 'po_delivery', 'Delivery awaiting acceptance',
+                "Review delivery for {$po->po_number}.", ['path' => "/purchase-order/{$po->id}"], true);
+            return response()->json(['batch_id' => $batchId], 201);
+        });
+    }
+
+    public function decideDelivery(Request $request, PurchaseOrder $po, string $batchId): JsonResponse
+    {
+        $data = $request->validate([
+            'accepted' => 'present|array',
+            'accepted.*' => 'integer|distinct',
+        ]);
+        return DB::transaction(function () use ($po, $batchId, $data) {
+            $po = PurchaseOrder::with(['items', 'prf'])->lockForUpdate()->findOrFail($po->id);
+            abort_unless((int) $po->prf?->requested_by === (int) auth()->id(), 403);
+            abort_unless($po->approval_status === 'approved' && in_array($po->status, ['issued', 'received'], true), 422);
+            $batches = $po->delivery_batches ?? [];
+            $index = array_search($batchId, array_column($batches, 'id'), true);
+            abort_if($index === false, 404);
+            $batch = $batches[$index];
+            abort_unless($batch['status'] === 'pending', 409, 'This batch has already been reviewed');
+            $accepted = array_map('intval', $data['accepted']);
+            abort_if(array_diff($accepted, array_column($batch['items'], 'id')), 422, 'Invalid delivery item');
+            $igi = null;
+            $this->attachReceived(collect([$po]));
+            foreach ($batch['items'] as $key => $line) {
+                $ok = in_array((int) $line['id'], $accepted, true);
+                $batch['items'][$key]['decision'] = $ok ? 'accepted' : 'rejected';
+                if (!$ok) continue;
+                $item = $po->items->find($line['id']);
+                abort_unless($item && round($line['qty'] + $item->received_qty - $item->qty, 3) <= 0, 422, 'Delivery exceeds the outstanding quantity');
+                $igi ??= \App\Models\IncomingGoodsInspection::create([
+                    'igi_number' => \App\Models\IncomingGoodsInspection::generateNumber(), 'po_id' => $po->id,
+                    'created_by' => auth()->id(), 'date' => now()->toDateString(), 'supplier_name' => $po->vendor,
+                    'status' => 'draft', 'approval_status' => 'draft',
+                ]);
+                $igi->items()->create(['po_item_id' => $item->id, 'no' => $key + 1, 'description' => $item->item_description,
+                    'qty_received' => $line['qty'], 'unit' => $item->unit]);
+            }
+            $batch['status'] = 'reviewed';
+            $batch['igi_id'] = $igi?->id;
+            $batch['reviewed_at'] = now()->toISOString();
+            $batches[$index] = $batch;
+            $po->delivery_batches = $batches;
+            if ($igi) $po->status = 'received';
+            $po->save();
+            Notification::notifyRole('procurement', 'po_delivery_reviewed', 'Delivery reviewed',
+                "{$po->po_number}: review accepted items and follow up on any rejected items.",
+                ['path' => "/purchase-order/{$po->id}"], true);
+            return response()->json(['igi_id' => $igi?->id]);
+        });
+    }
+
     public function store(Request $request): JsonResponse
     {
         if (! $this->canEdit()) {
@@ -386,6 +466,9 @@ class PurchaseOrderController extends Controller
         // Compare commercial data so an edit can invalidate earlier approvals.
         $approvalBefore = $po->approval_status;
         $signedBefore = $this->commercialSnapshot($po);
+        if (collect($po->delivery_batches ?? [])->contains('status', 'pending')) {
+            abort_if(isset($data['items']) || ($data['status'] ?? null) === 'cancelled', 422, 'Review outstanding deliveries first');
+        }
         // A PO made from an item-level quotation stays tied to that quotation.
         $quotationChanged = array_key_exists('selected_quotation_id', $data)
             && (int) ($data['selected_quotation_id'] ?? 0) !== (int) $po->selected_quotation_id;
@@ -408,7 +491,7 @@ class PurchaseOrderController extends Controller
                 // A received PO has goods in the store; it cannot be cancelled.
                 'cancelled' => !in_array($po->status, ['received', 'completed'], true),
                 'issued' => $po->approval_status === 'approved',
-                'received' => $po->status === 'issued' && $po->approval_status === 'approved' && $po->dispatched_at,
+                'received' => false, // Receipt is recorded and confirmed by delivery batch.
                 'draft' => in_array($po->approval_status, ['draft', 'rejected'], true),
                 default => false,
             };

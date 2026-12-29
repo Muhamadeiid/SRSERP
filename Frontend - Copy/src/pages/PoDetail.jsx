@@ -5,6 +5,7 @@ import { Loader2, ArrowLeft, FileText, ClipboardCheck, Pencil, Check, X, FileSpr
 import { decidePo, getPo, submitPoApproval, updatePo, PO_STATUS_LABELS, PO_STATUS_STYLES } from '../services/poService'
 import { IGI_STATUS_LABELS, IGI_STATUS_STYLES } from '../services/igiService'
 import { poApprovalCycle } from '../utils/poApprovalCycle'
+import PoDeliveries from '../components/procurement/PoDeliveries'
 import { VAT_RATE, WITHHOLDING_TYPES, poTotals } from '../utils/poTax'
 
 const fmt      = (n) => (n == null ? '—' : Number(n).toLocaleString('en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
@@ -44,7 +45,7 @@ export default function PoDetail() {
   const igis          = po?.igis ?? (po?.igi ? [po.igi] : [])
   const hasLinkedIgi  = igis.length > 0
   const remainingQty  = Number(po?.remaining_qty ?? (hasLinkedIgi ? 0 : 1))
-  const canCreateIgi  = canEditData && po?.status === 'received' && remainingQty > 0
+  const canCreateIgi  = canEditData && !po?.delivery_batches?.length && po?.status === 'received' && remainingQty > 0
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -201,6 +202,11 @@ export default function PoDetail() {
   const grandTotal     = totals.total
   const canEditPo      = canEditData && po.status !== 'cancelled'
   const canEditTax     = canEditPo
+  if (po.receipt_only) return <main className="mx-auto max-w-4xl space-y-4 p-6">
+    <h1 className="text-xl font-bold">{po.po_number}</h1>
+    <PoDeliveries po={po} requester onRefresh={load} />
+  </main>
+
   const goodsReceived  = ['received', 'completed'].includes(po.status)
   // After the Depot Manager approved, a change sends the PO back to him.
   const editResetsApproval = ['pending_management', 'approved'].includes(po.approval_status)
@@ -416,6 +422,7 @@ export default function PoDetail() {
         </div>
       </div>
 
+      {po.status !== 'cancelled' && <PoDeliveries po={po} canRecord={canEdit} requester={Number(user?.id) === Number(po.prf?.requested_by)} onRefresh={load} />}
       {/* Status actions */}
       {/* A received PO changed after approval still needs the Depot Manager's approval again. */}
       {po.status !== 'cancelled' && (canApproveStage || (canEdit && !goodsReceived) || canSubmit) && (
@@ -433,12 +440,6 @@ export default function PoDetail() {
               <button onClick={() => setDispatchForm({dispatched_at:new Date().toISOString(),dispatched_to:po.vendor||'',dispatch_reference:''})} disabled={busy}
                 className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg transition-colors disabled:opacity-50">
                 Record Vendor Dispatch
-              </button>
-            )}
-            {canEdit && po.status === 'issued' && po.dispatched_at && (
-              <button onClick={() => changeStatus('received')} disabled={busy}
-                className="px-4 py-2 text-xs font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg transition-colors disabled:opacity-50">
-                Mark as Received
               </button>
             )}
             {canEdit && !goodsReceived && !confirmCancel && <button onClick={() => setConfirmCancel(true)} disabled={busy}

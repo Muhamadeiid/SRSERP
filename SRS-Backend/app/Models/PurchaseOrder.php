@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 class PurchaseOrder extends Model
 {
     protected $table = 'purchase_orders';
+    protected $hidden = ['delivery_batches'];
 
     protected $fillable = [
         'po_number',
@@ -49,6 +50,7 @@ class PurchaseOrder extends Model
     ];
 
     protected $casts = [
+        'delivery_batches' => 'array',
         'date'            => 'date',
         'tax'             => 'float',
         'withholding_tax' => 'float',

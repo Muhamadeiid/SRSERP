@@ -136,6 +136,8 @@ class IgiController extends Controller
         }
 
         return DB::transaction(function () use ($data, $user, $po) {
+            $po = PurchaseOrder::whereKey($po->id)->lockForUpdate()->firstOrFail();
+            abort_if($po->delivery_batches, 422, 'An IGI is created from the accepted delivery batch');
             $igi = IncomingGoodsInspection::create([
                 'igi_number'      => IncomingGoodsInspection::generateNumber(),
                 'po_id'           => $po->id,
@@ -260,6 +262,13 @@ class IgiController extends Controller
             if (!$onlyLabelConfirmation) {
                 return response()->json(['message' => 'IGI contents are locked after submission'], 422);
             }
+        }
+
+        if (isset($data['items']) && collect($igi->po?->delivery_batches ?? [])->contains('igi_id', $igi->id)) {
+            $quantities = static fn ($items) => collect($items)->map(fn ($item) => [
+                (int) ($item['po_item_id'] ?? 0), (float) ($item['qty_received'] ?? 0),
+            ])->sort()->values()->all();
+            abort_unless($quantities($igi->items) === $quantities($data['items']), 422, 'Accepted delivery items and quantities cannot be changed');
         }
 
         if (! empty($data['items']) && $igi->po && ($error = $this->quantityError($igi->po, $data['items'], $igi->id))) {
