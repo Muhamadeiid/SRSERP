@@ -339,9 +339,9 @@ export default function PrfMasterList() {
             {mergeError && <p role="alert" className="text-xs text-red-600">{mergeError}</p>}
           </form>
         </div>}
-        <PrfTable rows={rows} loading={loading} err={err} selection={selecting ? selected : null}
+        <PrfTable rows={selecting ? prfs.filter(p => p.status === 'pending_material') : rows} loading={loading} err={err} selection={selecting ? selected : null}
           onToggle={id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])}
-          emptyText={search ? 'No PRFs match your search' : 'No PRFs in this view'} onOpen={open} />
+          emptyText={selecting ? 'No PRFs awaiting their first approval are available to merge' : search ? 'No PRFs match your search' : 'No PRFs in this view'} onOpen={open} />
       </section>
 
       <Section id="prf-completed" icon={BadgeCheck} title="Completed PRFs" subtitle="Every item has its purchase order"
@@ -440,7 +440,7 @@ function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false, sele
           {sortedRows.map((p, i) => {
             const cats = Array.isArray(p.material_category) ? p.material_category : []
             return (
-              <tr key={p.id} onClick={() => onOpen(p)} className="group cursor-pointer transition-colors hover:bg-primary/[0.035]">
+              <tr key={p.id} onClick={() => selection ? onToggle(p.id) : onOpen(p)} className="group cursor-pointer transition-colors hover:bg-primary/[0.035]">
                 {selection && <td className="px-3" onClick={event => event.stopPropagation()}>
                   <input type="checkbox" aria-label={`Select PRF ${p.prf_number || p.id}`} disabled={p.status !== 'pending_material'}
                     checked={selection.includes(p.id)} onChange={() => onToggle(p.id)} />
