@@ -31,6 +31,7 @@ export const getPrfs = (params = {}) => {
 }
 
 export const getPrf       = (id)            => request(`/procurement/prfs/${id}`)
+export const mergePrfs = (ids, primary_id) => request('/procurement/prfs/merge', { method: 'POST', body: JSON.stringify({ ids, primary_id }) })
 export const createPrf    = (data)          => request('/procurement/prfs',                 { method: 'POST', body: JSON.stringify(data) })
 export const updatePrf    = (id, data)      => request(`/procurement/prfs/${id}`,            { method: 'PUT', body: JSON.stringify(data) })
 export const updatePrfEhsRequirements = (id, items) =>

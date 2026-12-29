@@ -5,7 +5,7 @@ import {
   Hourglass, CheckCircle2, Layers, X, ChevronDown, ChevronRight, Package,
 } from 'lucide-react'
 import { saveAs } from 'file-saver'
-import { getPrfs, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
+import { getPrfs, mergePrfs, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
 import { ageLabel, initials, STATUS_DOT, isPending } from '../components/procurement/prfListUi'
 import MasterListTabs from '../components/procurement/MasterListTabs'
 import { trackingKey } from '../utils/trackingNumber'
@@ -34,6 +34,12 @@ export default function PrfMasterList() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [prfs,    setPrfs]    = useState([])
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [selected, setSelected] = useState([])
+  const [primary, setPrimary] = useState('')
+  const [mergeBusy, setMergeBusy] = useState(false)
+  const [mergeError, setMergeError] = useState('')
+  const canMerge = ['admin', 'procurement', 'purchasing', 'depot_manager'].includes(useSelector(s => s.auth.user?.role))
   const [loading, setLoading] = useState(true)
   const [err,     setErr]     = useState('')
   const [status, setStatus] = useState(() => {
@@ -296,6 +302,37 @@ export default function PrfMasterList() {
           )}
         </div>
 
+        {canMerge && <div className="p-4">
+          <button type="button" className="rounded border px-3 py-2 text-xs font-semibold" onClick={() => setMergeOpen(!mergeOpen)}>Merge PRFs</button>
+          {mergeOpen && <form className="mt-3 space-y-3" onSubmit={async e => {
+            e.preventDefault()
+            setMergeBusy(true)
+            setMergeError('')
+            try {
+              await mergePrfs(selected, Number(primary))
+              setSelected([])
+              setPrimary('')
+              setMergeOpen(false)
+              await fetchAll()
+            } catch (error) { setMergeError(error.message) } finally { setMergeBusy(false) }
+          }}>
+            <div className="max-h-48 overflow-auto">
+              {prfs.filter(p => p.status === 'pending_material').map(p => <label key={p.id} className="flex items-center gap-2 py-1 text-xs">
+                <input type="checkbox" disabled={mergeBusy} checked={selected.includes(p.id)} onChange={e => {
+                  setSelected(e.target.checked ? [...selected, p.id] : selected.filter(id => id !== p.id))
+                  if (!e.target.checked && Number(primary) === p.id) setPrimary('')
+                }} />
+                {p.prf_number || `#${p.id}`} · {p.requester?.name} · {p.items_count ?? 0} items
+              </label>)}
+            </div>
+            <select required aria-label="Primary PRF and requester" value={primary} onChange={e => setPrimary(e.target.value)} className="rounded border p-2 text-xs">
+              <option value="">Select primary PRF and requester</option>
+              {prfs.filter(p => selected.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.requester?.name} · {p.prf_number || `#${p.id}`}</option>)}
+            </select>
+            <button disabled={selected.length < 2 || !primary || mergeBusy} className="ml-2 rounded bg-primary px-3 py-2 text-xs text-white disabled:opacity-50">Merge selected</button>
+            {mergeError && <p role="alert" className="text-xs text-red-600">{mergeError}</p>}
+          </form>}
+        </div>}
         <PrfTable rows={rows} loading={loading} err={err}
           emptyText={search ? 'No PRFs match your search' : 'No PRFs in this view'} onOpen={open} />
       </section>
@@ -345,6 +382,15 @@ function Section({ id, icon: Icon, title, subtitle, accent, rows, loading, err, 
 }
 
 function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false }) {
+  const [sort, setSort] = useState({ key: '', direction: 1 })
+  const value = (p, key) => ({
+    '#': p.id, 'PRF Number': trackingKey(p.prf_number), Requester: p.requester?.name,
+    Date: p.date, Items: p.items_count, Categories: p.material_category?.join(', '),
+    Status: PRF_STATUS_LABELS[p.status], IGI: p.igi_confirmed_at ? 1 : 0,
+  })[key]
+  const sortedRows = sort.key ? [...rows].sort((a, b) =>
+    sort.direction * String(value(a, sort.key) ?? '').localeCompare(String(value(b, sort.key) ?? ''), undefined, { numeric: true })
+  ) : rows
   if (loading) {
     return (
       <div className="animate-pulse divide-y divide-neutral-50 px-5">
@@ -376,12 +422,14 @@ function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false }) {
         <thead>
           <tr className="border-b border-neutral-100 bg-neutral-50/70">
             {[['#', 'w-12 text-center'], ['PRF Number', ''], ['Requester', ''], ['Date', ''], ['Items', 'text-center'], ['Categories', ''], ['Status', ''], ...(showIgi ? [['IGI', 'text-center']] : []), ['', 'w-8']].map(([h, cls]) => (
-              <th key={h || 'go'} className={`px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-neutral-400 ${cls}`}>{h}</th>
+              <th key={h || 'go'} aria-sort={sort.key === h && h ? (sort.direction === 1 ? 'ascending' : 'descending') : undefined} className={`px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-neutral-400 ${cls}`}>
+                {h && <button type="button" onClick={() => setSort({ key: h, direction: sort.key === h ? -sort.direction : 1 })}>{h} {sort.key === h ? (sort.direction === 1 ? '↑' : '↓') : '↕'}</button>}
+              </th>
             ))}
           </tr>
         </thead>
         <tbody className="divide-y divide-neutral-100/80">
-          {rows.map((p, i) => {
+          {sortedRows.map((p, i) => {
             const cats = Array.isArray(p.material_category) ? p.material_category : []
             return (
               <tr key={p.id} onClick={() => onOpen(p)} className="group cursor-pointer transition-colors hover:bg-primary/[0.035]">

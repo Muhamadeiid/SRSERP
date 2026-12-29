@@ -182,6 +182,38 @@ class PrfController extends Controller
     // ─────────────────────────────────────────────────────────────
     //  STORE
     // ─────────────────────────────────────────────────────────────
+    public function merge(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isAdmin() || in_array($user->role, ['procurement', 'purchasing', 'depot_manager'], true), 403);
+        $data = $request->validate([
+            'ids' => 'required|array|min:2|max:30',
+            'ids.*' => 'required|integer|distinct',
+            'primary_id' => 'required|integer',
+        ]);
+        return DB::transaction(function () use ($data) {
+            $rows = Prf::whereIn('id', $data['ids'])->orderBy('id')->lockForUpdate()->get();
+            $primary = $rows->firstWhere('id', $data['primary_id']);
+            abort_unless($primary && $rows->count() === count($data['ids']), 422, 'Select valid requests and a primary request');
+            foreach ($rows as $row) {
+                abort_unless($row->status === 'pending_material' && !$row->approvals()->exists(), 422, 'Only requests awaiting their first approval can be merged');
+            }
+            $categories = $rows->flatMap(fn ($row) => $row->material_category ?? [])->unique()->values()->all();
+            $sn = (int) $primary->items()->max('sn');
+            $labels = $rows->map(fn ($row) => $row->prf_number ?: "#{$row->id}")->implode(', ');
+            foreach ($rows as $row) {
+                if ($row->id === $primary->id) continue;
+                foreach ($row->items as $item) {
+                    $primary->items()->save($item->replicate()->fill(['sn' => ++$sn]));
+                }
+                $row->update(['status' => 'cancelled', 'notes' => trim($row->notes . "\nMerged into PRF #{$primary->id}.")]);
+                Notification::resolveFor('prf_id', $row->id);
+            }
+            $primary->update(['material_category' => $categories, 'notes' => trim($primary->notes . "\nMerged PRFs: {$labels}.")]);
+            return response()->json(['success' => true, 'data' => $primary->fresh(['items'])]);
+        });
+    }
+
     public function store(Request $request): JsonResponse
     {
         $v = Validator::make($request->all(), [
@@ -222,19 +254,9 @@ class PrfController extends Controller
             }
         }
 
-        if (filled($data['prf_number'] ?? null)) {
-            abort_unless($this->canNumberRequests($user), 403, 'Only Procurement can assign a tracking number');
-            $data['prf_number'] = $this->normalizeTrackingNumber($data['prf_number'], (int) (isset($data['date']) ? date('Y', strtotime($data['date'])) : now()->year));
-            if (Prf::where('prf_number', $data['prf_number'])->exists()) {
-                return response()->json(['message' => 'This PRF number is already in use'], 422);
-            }
-        }
+        abort_if(filled($data['prf_number'] ?? null), 422, 'Tracking is assigned after Depot approval');
 
-        $requestYear = isset($data['date'])
-            ? (int) date('Y', strtotime($data['date']))
-            : (int) now()->year;
-
-        $prf = DB::transaction(function () use ($data, $user, $requestYear) {
+        $prf = DB::transaction(function () use ($data, $user) {
             if (filled($data['rescheduled_from_id'] ?? null)) {
                 Prf::query()->lockForUpdate()->findOrFail($data['rescheduled_from_id']);
                 if (Prf::where('rescheduled_from_id', $data['rescheduled_from_id'])->exists()) {
@@ -244,7 +266,7 @@ class PrfController extends Controller
 
             $prf = Prf::create([
                 'rescheduled_from_id' => $data['rescheduled_from_id'] ?? null,
-                'prf_number'        => filled($data['prf_number'] ?? null) ? $data['prf_number'] : Prf::generateNumber($requestYear),
+                'prf_number'        => null,
                 'requested_by'      => $user->id,
                 'date'              => $data['date']              ?? now()->toDateString(),
                 'delivery_location' => $data['delivery_location'] ?? null,
@@ -619,9 +641,9 @@ class PrfController extends Controller
                 ], 403);
             }
 
-            $voidNumber = str_ends_with($lockedPrf->prf_number, '-VOID')
+            $voidNumber = !$lockedPrf->prf_number ? null : (str_ends_with($lockedPrf->prf_number, '-VOID')
                 ? $lockedPrf->prf_number
-                : $lockedPrf->prf_number . '-VOID';
+                : $lockedPrf->prf_number . '-VOID');
             $lockedPrf->update(['status' => 'cancelled', 'prf_number' => $voidNumber]);
             $this->closePrfTrackingGap($lockedPrf->prf_number, $lockedPrf->id);
             Notification::resolveFor('prf_id', $lockedPrf->id);
@@ -679,7 +701,11 @@ class PrfController extends Controller
             if ($lockedPrf->status === 'pending_depot' && $lockedPrf->reapproval_return_status) {
                 $nextStatus = $lockedPrf->reapproval_return_status;
             }
-            $lockedPrf->update(['status' => $nextStatus, 'reapproval_return_status' => null]);
+            $changes = ['status' => $nextStatus, 'reapproval_return_status' => null];
+            if ($lockedPrf->status === 'pending_depot' && !$lockedPrf->prf_number) {
+                $changes['prf_number'] = Prf::generateNumber($lockedPrf->date?->year ?? now()->year);
+            }
+            $lockedPrf->update($changes);
 
             // Clear this stage's "awaiting approval" alerts, then hand over.
             Notification::resolveFor('prf_id', $lockedPrf->id);
@@ -740,7 +766,7 @@ class PrfController extends Controller
 
             // Void the number so the next PRF can reuse it
             $originalNumber = $lockedPrf->prf_number;
-            $voidNumber     = str_ends_with($originalNumber, '-VOID') ? $originalNumber : $originalNumber . '-VOID';
+            $voidNumber = !$originalNumber ? null : (str_ends_with($originalNumber, '-VOID') ? $originalNumber : $originalNumber . '-VOID');
 
             $lockedPrf->update(['status' => 'rejected', 'prf_number' => $voidNumber]);
             $this->closePrfTrackingGap($originalNumber, $lockedPrf->id);
@@ -816,7 +842,7 @@ class PrfController extends Controller
             // Like a rejection, the number is released: the PRF submitted
             // again later takes a new number in its turn.
             $originalNumber = $lockedPrf->prf_number;
-            $voidNumber     = str_ends_with($originalNumber, '-VOID') ? $originalNumber : $originalNumber . '-VOID';
+            $voidNumber = !$originalNumber ? null : (str_ends_with($originalNumber, '-VOID') ? $originalNumber : $originalNumber . '-VOID');
 
             $lockedPrf->update([
                 'status'            => 'rescheduled',
@@ -854,6 +880,7 @@ class PrfController extends Controller
     // ─────────────────────────────────────────────────────────────
     public function updateTrackingNo(Request $request, Prf $prf): JsonResponse
     {
+        abort_unless(in_array($prf->status, ['approved', 'completed', 'closed'], true), 422, 'Tracking requires Depot approval');
         $user = auth()->user();
         if (!$this->canNumberRequests($user)) {
             return response()->json(['success' => false, 'message' => 'Only Procurement can edit the tracking number'], 403);
@@ -1025,7 +1052,7 @@ class PrfController extends Controller
         return $changes;
     }
 
-    private function closePrfTrackingGap(string $released, int $excludedId): void
+    private function closePrfTrackingGap(?string $released, int $excludedId): void
     {
         $parts = TrackingNumber::parse($released);
         if (!$parts) return;

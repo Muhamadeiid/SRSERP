@@ -159,6 +159,29 @@ class PrfApprovalWorkflowTest extends TestCase
             ->assertOk()->assertJsonPath('data.status', 'cancelled');
     }
 
+    public function test_procurement_merges_unnumbered_requests_before_first_approval(): void
+    {
+        $create = function (string $description) {
+            Sanctum::actingAs($this->user('staff'));
+            return $this->postJson('/api/procurement/prfs', [
+                'material_category' => ['Components and Parts'],
+                'delivery_location' => 'Kozzika',
+                'items' => [['description' => $description, 'quantity' => 1]],
+            ])->assertCreated()->assertJsonPath('data.prf_number', null)->json('data');
+        };
+        $first = $create('First item');
+        $primary = $create('Primary item');
+        $merge = ['ids' => [$first['id'], $primary['id']], 'primary_id' => $primary['id']];
+        $this->postJson('/api/procurement/prfs/merge', $merge)->assertForbidden();
+        Sanctum::actingAs($this->user('procurement'));
+        $this->postJson('/api/procurement/prfs/merge', $merge)->assertOk()
+            ->assertJsonPath('data.requested_by', $primary['requested_by'])
+            ->assertJsonPath('data.status', 'pending_material')
+            ->assertJsonCount(2, 'data.items');
+        $this->assertSame('cancelled', Prf::findOrFail($first['id'])->status);
+        $this->postJson('/api/procurement/prfs/merge', $merge)->assertStatus(422);
+    }
+
     public function test_manual_tracking_number_advances_the_next_automatic_number(): void
     {
         $requester = $this->user('staff');
@@ -175,15 +198,23 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($procurement);
         $this->putJson("/api/procurement/prfs/{$firstId}/tracking-no", [
             'prf_number' => '123',
+        ])->assertStatus(422);
+        Prf::findOrFail($firstId)->update(['status' => 'approved']);
+        $this->putJson("/api/procurement/prfs/{$firstId}/tracking-no", [
+            'prf_number' => '123',
         ])->assertOk()->assertJsonPath('data.prf_number', 'PRF-EG1-0123-2026');
 
         Sanctum::actingAs($requester);
-        $this->postJson('/api/procurement/prfs', [
+        $nextId = $this->postJson('/api/procurement/prfs', [
             'date' => '2026-10-15',
             'delivery_location' => 'Kozzika',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Next tracked item', 'quantity' => 1]],
-        ])->assertCreated()->assertJsonPath('data.prf_number', 'PRF-EG1-0124-2026');
+        ])->assertCreated()->assertJsonPath('data.prf_number', null)->json('data.id');
+        Prf::findOrFail($nextId)->update(['status' => 'pending_depot']);
+        Sanctum::actingAs($this->user('depot_manager'));
+        $this->postJson("/api/procurement/prfs/{$nextId}/approve")
+            ->assertOk()->assertJsonPath('data.prf_number', 'PRF-EG1-0124-2026');
     }
 
     public function test_prf_uses_the_requesters_company_contact_instead_of_login_email(): void

@@ -291,8 +291,8 @@ export default function PrfDetail() {
             ) : (
               <h1 className="text-xl font-extrabold text-secondary-700 flex items-center gap-2">
                 <FileText className="w-5 h-5 text-primary" />
-                {cleanPrfNumber(prf.prf_number)}
-                {isProcurementUser && (
+                {cleanPrfNumber(prf.prf_number) || `PRF #${prf.id}`}
+                {isProcurementUser && ['approved', 'completed', 'closed'].includes(prf.status) && (
                   <button onClick={() => { setEditingNumber(true); setNumberDraft(cleanPrfNumber(prf.prf_number)) }}
                     className="text-[10px] font-bold text-primary hover:underline ml-1">
                     Edit

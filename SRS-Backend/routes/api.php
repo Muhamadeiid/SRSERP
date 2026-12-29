@@ -197,6 +197,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
     Route::prefix('procurement')->group(function () {
         Route::get('/prfs',                  [PrfController::class, 'index']);
         Route::post('/prfs',                 [PrfController::class, 'store']);
+        Route::post('/prfs/merge',           [PrfController::class, 'merge']);
         Route::get('/prfs/{prf}',            [PrfController::class, 'show']);
         Route::put('/prfs/{prf}',            [PrfController::class, 'update']);
         Route::patch('/prfs/{prf}/ehs-requirements', [PrfController::class, 'updateEhsRequirements']);
