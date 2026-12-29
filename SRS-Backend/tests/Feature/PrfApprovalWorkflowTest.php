@@ -159,7 +159,7 @@ class PrfApprovalWorkflowTest extends TestCase
             ->assertOk()->assertJsonPath('data.status', 'cancelled');
     }
 
-    public function test_procurement_merges_unnumbered_requests_before_first_approval(): void
+    public function test_procurement_merges_pending_requests_and_restarts_approval(): void
     {
         $create = function (string $description) {
             Sanctum::actingAs($this->user('staff'));
@@ -171,6 +171,10 @@ class PrfApprovalWorkflowTest extends TestCase
         };
         $first = $create('First item');
         $primary = $create('Primary item');
+        Sanctum::actingAs($this->user('material_controller'));
+        $this->postJson("/api/procurement/prfs/{$primary['id']}/approve")->assertOk()
+            ->assertJsonPath('data.status', 'pending_procurement');
+        Sanctum::actingAs($this->user('staff'));
         $merge = ['ids' => [$first['id'], $primary['id']], 'primary_id' => $primary['id']];
         $this->postJson('/api/procurement/prfs/merge', $merge)->assertForbidden();
         Sanctum::actingAs($this->user('procurement'));
@@ -179,6 +183,7 @@ class PrfApprovalWorkflowTest extends TestCase
             ->assertJsonPath('data.status', 'pending_material')
             ->assertJsonCount(2, 'data.items');
         $this->assertSame('cancelled', Prf::findOrFail($first['id'])->status);
+        $this->assertSame('superseded', Prf::findOrFail($primary['id'])->approvals()->firstOrFail()->action);
         $this->postJson('/api/procurement/prfs/merge', $merge)->assertStatus(422);
     }
 

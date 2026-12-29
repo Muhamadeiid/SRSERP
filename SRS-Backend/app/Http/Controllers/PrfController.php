@@ -64,7 +64,7 @@ class PrfController extends Controller
         $summary = $request->boolean('summary');
         $query = $summary
             ? Prf::query()->select(['id', 'prf_number', 'requested_by', 'date', 'material_category',
-                'notes', 'status', 'igi_confirmed_at', 'created_at', 'updated_at'])
+                'notes', 'status', 'reapproval_return_status', 'igi_confirmed_at', 'created_at', 'updated_at'])
                 ->with(['requester:id,name', 'approvals:id,prf_id,acted_at'])->withCount('items')
             : Prf::with(['requester:id,name,email,role', 'items', 'approvals.approver:id,name,role']);
         $forList = fn ($prfs) => $prfs->each->makeHidden(['notes_image', 'notes_images']);
@@ -196,7 +196,9 @@ class PrfController extends Controller
             $primary = $rows->firstWhere('id', $data['primary_id']);
             abort_unless($primary && $rows->count() === count($data['ids']), 422, 'Select valid requests and a primary request');
             foreach ($rows as $row) {
-                abort_unless($row->status === 'pending_material' && !$row->approvals()->exists(), 422, 'Only requests awaiting their first approval can be merged');
+                abort_unless(isset(self::PIPELINE[$row->status]) && !$row->reapproval_return_status
+                    && !$row->purchaseOrders()->exists(), 422, 'Only requests awaiting initial final approval can be merged');
+                $row->approvals()->where('action', 'approved')->update(['action' => 'superseded']);
             }
             $categories = $rows->flatMap(fn ($row) => $row->material_category ?? [])->unique()->values()->all();
             $sn = (int) $primary->items()->max('sn');
@@ -209,7 +211,10 @@ class PrfController extends Controller
                 $row->update(['status' => 'cancelled', 'notes' => trim($row->notes . "\nMerged into PRF #{$primary->id}.")]);
                 Notification::resolveFor('prf_id', $row->id);
             }
-            $primary->update(['material_category' => $categories, 'notes' => trim($primary->notes . "\nMerged PRFs: {$labels}.")]);
+            $primary->update(['material_category' => $categories, 'status' => 'pending_material',
+                'reapproval_return_status' => null, 'notes' => trim($primary->notes . "\nMerged PRFs: {$labels}.")]);
+            Notification::resolveFor('prf_id', $primary->id);
+            $this->notifyStageApprovers($primary, 'pending_material');
             return response()->json(['success' => true, 'data' => $primary->fresh(['items'])]);
         });
     }

@@ -16,6 +16,7 @@ const fmtShort = (d) =>
 
 
 const byNumber = (a, b) => trackingKey(a.prf_number).localeCompare(trackingKey(b.prf_number))
+const canMergePending = p => ['pending_material', 'pending_procurement', 'pending_ehs', 'pending_depot'].includes(p.status) && !p.reapproval_return_status
 
 const VALID_STATUSES = new Set([
   'all',
@@ -339,9 +340,9 @@ export default function PrfMasterList() {
             {mergeError && <p role="alert" className="text-xs text-red-600">{mergeError}</p>}
           </form>
         </div>}
-        <PrfTable rows={selecting ? prfs.filter(p => p.status === 'pending_material') : rows} loading={loading} err={err} selection={selecting ? selected : null}
+        <PrfTable rows={selecting ? prfs.filter(canMergePending) : rows} loading={loading} err={err} selection={selecting ? selected : null}
           onToggle={id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])}
-          emptyText={selecting ? 'No PRFs awaiting their first approval are available to merge' : search ? 'No PRFs match your search' : 'No PRFs in this view'} onOpen={open} />
+          emptyText={selecting ? 'No PRFs awaiting initial final approval are available to merge' : search ? 'No PRFs match your search' : 'No PRFs in this view'} onOpen={open} />
       </section>
 
       <Section id="prf-completed" icon={BadgeCheck} title="Completed PRFs" subtitle="Every item has its purchase order"
@@ -442,7 +443,7 @@ function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false, sele
             return (
               <tr key={p.id} onClick={() => selection ? onToggle(p.id) : onOpen(p)} className="group cursor-pointer transition-colors hover:bg-primary/[0.035]">
                 {selection && <td className="px-3" onClick={event => event.stopPropagation()}>
-                  <input type="checkbox" aria-label={`Select PRF ${p.prf_number || p.id}`} disabled={p.status !== 'pending_material'}
+                  <input type="checkbox" aria-label={`Select PRF ${p.prf_number || p.id}`} disabled={!canMergePending(p)}
                     checked={selection.includes(p.id)} onChange={() => onToggle(p.id)} />
                 </td>}
                 <td className="px-4 py-3 text-center font-semibold tabular-nums text-neutral-300">{i + 1}</td>
