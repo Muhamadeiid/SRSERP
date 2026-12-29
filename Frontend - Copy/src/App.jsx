@@ -251,7 +251,7 @@ export default function App() {
           <Route path="/purchase-request/:id/edit" element={<PrfNewPage />} />
           <Route path="/purchase-request/:id" element={<PrfDetail />} />
           <Route path="/purchase-order/new/:prfId" element={
-            <ProtectedRoute roles={['admin']} redirect="/">
+            <ProtectedRoute roles={PROC_FULL_ROLES} redirect="/">
               <PoNewPage />
             </ProtectedRoute>
           } />
