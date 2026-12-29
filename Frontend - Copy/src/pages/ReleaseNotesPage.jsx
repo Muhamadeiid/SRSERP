@@ -1139,7 +1139,7 @@ function BatchesModal({ initialNote, canFulfil, canPrepare, user, receivers, onC
             {!note.type && <div><span className={labelClass}>Department</span><div className="flex gap-4 pt-1">
               {['pm', 'cm', 'hm'].map(value => <TickBox key={value} checked={department === value} label={value.toUpperCase()} onClick={() => pickDepartment(department === value ? '' : value)} />)}
             </div></div>}
-            {rows.map((row, index) => <div key={index} className={`grid items-end gap-2 ${rotable ? 'sm:grid-cols-[2fr_90px_100px_130px_1.3fr_36px]' : 'sm:grid-cols-[2fr_90px_110px_1.3fr_36px]'} ${index ? 'max-sm:border-t max-sm:border-neutral-200 max-sm:pt-3' : ''}`}>
+            {rows.map((row, index) => <div key={index} className={`grid items-end gap-2 ${rotable ? 'sm:grid-cols-[1fr_2fr_70px_90px_110px_1.3fr_36px]' : 'sm:grid-cols-[1fr_2fr_80px_100px_1.3fr_36px]'} ${index ? 'max-sm:border-t max-sm:border-neutral-200 max-sm:pt-3' : ''}`}>
               {fields(row, index).map(([label, field]) => <div key={label} className="min-w-0">
                 <span className={`${labelClass} ${index ? 'sm:hidden' : ''}`}>{label}</span>{field}
               </div>)}
