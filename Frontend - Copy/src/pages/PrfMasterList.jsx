@@ -36,6 +36,7 @@ export default function PrfMasterList() {
 
   const [prfs,    setPrfs]    = useState([])
   const [mergeOpen, setMergeOpen] = useState(false)
+  const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState([])
   const [primary, setPrimary] = useState('')
   const [mergeBusy, setMergeBusy] = useState(false)
@@ -213,6 +214,16 @@ export default function PrfMasterList() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <MasterListTabs />
+          {canMerge && <button type="button" aria-pressed={selecting} className="h-9 rounded-lg border bg-white px-3 text-xs font-semibold" onClick={() => {
+            setSelecting(!selecting)
+            setSelected([])
+            setPrimary('')
+          }}>{selecting ? 'Cancel selection' : 'Select'}</button>}
+          {selecting && <button type="button" disabled={selected.length < 2} className="h-9 rounded-lg bg-primary px-3 text-xs font-semibold text-white disabled:opacity-50" onClick={() => {
+            setPrimary('')
+            setMergeError('')
+            setMergeOpen(true)
+          }}>Merge ({selected.length})</button>}
           <button onClick={fetchAll} disabled={loading} title="Refresh"
             className="flex h-9 items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-bold text-neutral-600 shadow-sm transition hover:border-neutral-300 hover:bg-neutral-50 disabled:opacity-50">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -303,9 +314,8 @@ export default function PrfMasterList() {
           )}
         </div>
 
-        {canMerge && <div className="p-4">
-          <button type="button" className="rounded border px-3 py-2 text-xs font-semibold" onClick={() => setMergeOpen(!mergeOpen)}>Merge PRFs</button>
-          {mergeOpen && <form className="mt-3 space-y-3" onSubmit={async e => {
+        {mergeOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
+          <form role="dialog" aria-modal="true" aria-label="Merge PRFs" className="w-full max-w-lg space-y-3 rounded-lg bg-white p-5" onSubmit={async e => {
             e.preventDefault()
             setMergeBusy(true)
             setMergeError('')
@@ -314,27 +324,23 @@ export default function PrfMasterList() {
               setSelected([])
               setPrimary('')
               setMergeOpen(false)
+              setSelecting(false)
               await fetchAll()
             } catch (error) { setMergeError(error.message) } finally { setMergeBusy(false) }
           }}>
-            <div className="max-h-48 overflow-auto">
-              {prfs.filter(p => p.status === 'pending_material').map(p => <label key={p.id} className="flex items-center gap-2 py-1 text-xs">
-                <input type="checkbox" disabled={mergeBusy} checked={selected.includes(p.id)} onChange={e => {
-                  setSelected(e.target.checked ? [...selected, p.id] : selected.filter(id => id !== p.id))
-                  if (!e.target.checked && Number(primary) === p.id) setPrimary('')
-                }} />
-                {p.prf_number || `#${p.id}`} · {p.requester?.name} · {p.items_count ?? 0} items
-              </label>)}
-            </div>
-            <select required aria-label="Primary PRF and requester" value={primary} onChange={e => setPrimary(e.target.value)} className="rounded border p-2 text-xs">
+            <h2 className="font-bold">Merge {selected.length} PRFs</h2>
+            <label htmlFor="merge-primary" className="block text-sm font-semibold">Keep requester and details from</label>
+            <select id="merge-primary" required aria-label="Primary PRF and requester" value={primary} onChange={e => setPrimary(e.target.value)} className="rounded border p-2 text-xs">
               <option value="">Select primary PRF and requester</option>
               {prfs.filter(p => selected.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.requester?.name} · {p.prf_number || `#${p.id}`}</option>)}
             </select>
             <button disabled={selected.length < 2 || !primary || mergeBusy} className="ml-2 rounded bg-primary px-3 py-2 text-xs text-white disabled:opacity-50">Merge selected</button>
+            <button type="button" disabled={mergeBusy} onClick={() => setMergeOpen(false)} className="ml-2 rounded border px-3 py-2 text-xs">Back</button>
             {mergeError && <p role="alert" className="text-xs text-red-600">{mergeError}</p>}
-          </form>}
+          </form>
         </div>}
-        <PrfTable rows={rows} loading={loading} err={err}
+        <PrfTable rows={rows} loading={loading} err={err} selection={selecting ? selected : null}
+          onToggle={id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])}
           emptyText={search ? 'No PRFs match your search' : 'No PRFs in this view'} onOpen={open} />
       </section>
 
@@ -382,7 +388,7 @@ function Section({ id, icon: Icon, title, subtitle, accent, rows, loading, err, 
   )
 }
 
-function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false }) {
+function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false, selection = null, onToggle }) {
   const [sort, setSort] = useState({ key: '', direction: 1 })
   const value = (p, key) => ({
     '#': p.id, 'PRF Number': trackingKey(p.prf_number), Requester: p.requester?.name,
@@ -422,6 +428,7 @@ function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false }) {
       <table className="w-full min-w-[860px] text-xs">
         <thead>
           <tr className="border-b border-neutral-100 bg-neutral-50/70">
+            {selection && <th className="w-10"><span className="sr-only">Select PRF</span></th>}
             {[['#', 'w-12 text-center'], ['PRF Number', ''], ['Requester', ''], ['Date', ''], ['Items', 'text-center'], ['Categories', ''], ['Status', ''], ...(showIgi ? [['IGI', 'text-center']] : []), ['', 'w-8']].map(([h, cls]) => (
               <th key={h || 'go'} aria-sort={sort.key === h && h ? (sort.direction === 1 ? 'ascending' : 'descending') : undefined} className={`px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-neutral-400 ${cls}`}>
                 {h && <button type="button" onClick={() => setSort({ key: h, direction: sort.key === h ? -sort.direction : 1 })}>{h} {sort.key === h ? (sort.direction === 1 ? '↑' : '↓') : '↕'}</button>}
@@ -434,6 +441,10 @@ function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false }) {
             const cats = Array.isArray(p.material_category) ? p.material_category : []
             return (
               <tr key={p.id} onClick={() => onOpen(p)} className="group cursor-pointer transition-colors hover:bg-primary/[0.035]">
+                {selection && <td className="px-3" onClick={event => event.stopPropagation()}>
+                  <input type="checkbox" aria-label={`Select PRF ${p.prf_number || p.id}`} disabled={p.status !== 'pending_material'}
+                    checked={selection.includes(p.id)} onChange={() => onToggle(p.id)} />
+                </td>}
                 <td className="px-4 py-3 text-center font-semibold tabular-nums text-neutral-300">{i + 1}</td>
                 <td className="whitespace-nowrap px-4 py-3">
                   <span className="font-mono text-[12.5px] font-bold text-secondary-700 group-hover:text-primary">
