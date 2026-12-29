@@ -76,7 +76,7 @@ export default function ProcurementRecordsPage() {
   const [importing, setImporting] = useState(false)
   const [evaluation, setEvaluation] = useState(null)
   const [budgetForm, setBudgetForm] = useState(null)
-  const canManage = ['admin', 'procurement', 'purchasing'].includes(user?.role)
+  const canManage = ['admin', 'depot_manager', 'procurement', 'purchasing'].includes(user?.role)
 
   const load = useCallback(async () => {
     setLoading(true); setError('')

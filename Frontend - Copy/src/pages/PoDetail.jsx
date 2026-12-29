@@ -35,6 +35,7 @@ export default function PoDetail() {
   // Procurement and the Depot Manager edit the PO data at every stage (decision of 2026-12-28);
   // status, dispatch and payment stay with Procurement.
   const canEditData   = canEdit || user?.role === 'depot_manager'
+  const canSubmit     = canEditData && ['draft', 'rejected'].includes(po?.approval_status)
   const canApproveStage = (po?.approval_status === 'pending_procurement' && ['admin','procurement','purchasing'].includes(user?.role))
     || (po?.approval_status === 'pending_logistics' && ['admin','material_controller'].includes(user?.role))
     || (po?.approval_status === 'pending_depot' && ['admin','depot_manager'].includes(user?.role))
@@ -43,7 +44,7 @@ export default function PoDetail() {
   const igis          = po?.igis ?? (po?.igi ? [po.igi] : [])
   const hasLinkedIgi  = igis.length > 0
   const remainingQty  = Number(po?.remaining_qty ?? (hasLinkedIgi ? 0 : 1))
-  const canCreateIgi  = canEdit && po?.status === 'received' && remainingQty > 0
+  const canCreateIgi  = canEditData && po?.status === 'received' && remainingQty > 0
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -417,24 +418,24 @@ export default function PoDetail() {
 
       {/* Status actions */}
       {/* A received PO changed after approval still needs the Depot Manager's approval again. */}
-      {po.status !== 'cancelled' && (canApproveStage || (canEdit && !goodsReceived)) && (
+      {po.status !== 'cancelled' && (canApproveStage || (canEdit && !goodsReceived) || canSubmit) && (
         <div className="bg-white rounded-2xl border border-neutral-100 p-5 flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs font-bold text-secondary-700">Update Status</p>
           <div className="flex gap-2 flex-wrap">
-            {['draft','rejected'].includes(po.approval_status) && (
+            {canSubmit && (
               <button onClick={submitApproval} disabled={busy}
                 className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50">
                 Submit Approval Cycle
               </button>
             )}
             {canApproveStage && <><button onClick={()=>approvalDecision('approve')} disabled={busy} className="px-4 py-2 text-xs font-bold text-white bg-green-600 rounded-lg">Approve Stage</button><button onClick={()=>approvalDecision('reject')} disabled={busy} className="px-4 py-2 text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-lg">Reject</button></>}
-            {po.status === 'issued' && !po.dispatched_at && (
+            {canEdit && po.status === 'issued' && !po.dispatched_at && (
               <button onClick={() => setDispatchForm({dispatched_at:new Date().toISOString(),dispatched_to:po.vendor||'',dispatch_reference:''})} disabled={busy}
                 className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg transition-colors disabled:opacity-50">
                 Record Vendor Dispatch
               </button>
             )}
-            {po.status === 'issued' && po.dispatched_at && (
+            {canEdit && po.status === 'issued' && po.dispatched_at && (
               <button onClick={() => changeStatus('received')} disabled={busy}
                 className="px-4 py-2 text-xs font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg transition-colors disabled:opacity-50">
                 Mark as Received

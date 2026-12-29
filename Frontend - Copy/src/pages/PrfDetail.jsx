@@ -71,8 +71,8 @@ export default function PrfDetail() {
   const isClosed         = prf?.status === 'closed'
   const canComplete      = PRF_COMPLETE_ROLES.includes(user?.role)
   const isProcurementUser = ['procurement', 'purchasing', 'depot_manager', 'admin'].includes(user?.role)
+  const canCreatePO      = isApproved && isProcurementUser
   const backPath         = ['admin', 'depot_manager', 'material_controller', 'procurement'].includes(user?.role) ? '/procurement' : '/purchase-requests'
-  const canCreatePO      = isApproved && user?.role === 'admin'
   // A PRF split across item quotations gets one PO per quotation (shown in
   // the Quotations panel); the single PO buttons are for the older flow.
   const hasItemQuotes    = quotations.some(q => (q.items ?? []).length > 0)
@@ -80,7 +80,7 @@ export default function PrfDetail() {
   const requesterCanModify = String(prf?.requested_by) === String(user?.id)
     && prf?.status === 'pending_material' && (prf?.approvals ?? []).length === 0
   const permissions = Array.isArray(user?.permissions) ? user.permissions : []
-  const canItemQuote = ['procurement', 'purchasing', 'admin'].includes(user?.role) && permissions.includes('procurement.item_quotations')
+  const canItemQuote = isProcurementUser && permissions.includes('procurement.item_quotations')
   const stageCanModify = user?.role === 'admin'
     ? ['pending_material', 'pending_procurement', 'pending_ehs', 'pending_depot'].includes(prf?.status)
     : (['procurement', 'purchasing', 'depot_manager'].includes(user?.role) && !['rejected', 'cancelled', 'rescheduled'].includes(prf?.status))
@@ -498,7 +498,7 @@ export default function PrfDetail() {
           Admin for now); everyone else keeps the whole-PRF comparison. */}
       {isProcurementUser && (canItemQuote || hasItemQuotes) && (
         <QuotationsPanel prf={prf} quotations={quotations} suppliers={suppliers}
-          canManage={canItemQuote} canCreatePO={user?.role === 'admin'} onChanged={load} />
+          canManage={canItemQuote} canCreatePO={isProcurementUser} onChanged={load} />
       )}
       {isProcurementUser && !canItemQuote && !hasItemQuotes && (
         <LegacyQuotationsPanel prfId={id} quotations={quotations} suppliers={suppliers} onChanged={load} />

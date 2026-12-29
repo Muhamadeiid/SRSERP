@@ -28,7 +28,7 @@ export default function IgiDetail() {
 
   const canEdit = ['admin', 'depot_manager', 'procurement', 'purchasing'].includes(user?.role)
   const userDepartment = String(user?.department || '').toLowerCase()
-  const canConfirmLabels = ['admin', 'procurement', 'purchasing', 'store_staff'].includes(user?.role)
+  const canConfirmLabels = ['admin', 'depot_manager', 'procurement', 'purchasing', 'store_staff'].includes(user?.role)
     || userDepartment.includes('inventory') || userDepartment.includes('store')
   const canReject = canEdit || igi?.po?.prf?.requester?.id === user?.id
   const editPhotos = canEdit && igi?.approval_status === 'draft'

@@ -48,10 +48,11 @@ class ProcurementRegistryController extends Controller
         return (bool) auth()->user()?->hasPermission('procurement.item_quotations');
     }
 
+    /** Procurement and the Depot Manager run the records and the quotations (decision of 2026-12-29). */
     private function canManage(): bool
     {
         $user = auth()->user();
-        return $user && ($user->isAdmin() || in_array($user->role, ['procurement', 'purchasing'], true));
+        return $user && ($user->isAdmin() || in_array($user->role, ['procurement', 'purchasing', 'depot_manager'], true));
     }
 
     public function suppliers(Request $request): JsonResponse
@@ -314,8 +315,8 @@ class ProcurementRegistryController extends Controller
     public function storeQuotation(Request $request, Prf $prf): JsonResponse
     {
         if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can record quotations'], 403);
-        // Item quotations are on trial for the roles granted the permission;
-        // everyone else keeps the older whole-PRF quotation.
+        // Item quotations need the permission (Settings → Permission Matrix);
+        // a role without it keeps the older whole-PRF quotation.
         if (!$request->has('items')) return $this->storeWholeQuotation($request, $prf);
         if (!$this->canItemQuote()) {
             return response()->json(['message' => 'Item quotations are not enabled for your role yet'], 403);

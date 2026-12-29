@@ -219,7 +219,7 @@ class IgiController extends Controller
             return response()->json(['message' => 'IGI status can only change through the approval or rejected-goods workflow'], 422);
         }
         $department = strtolower((string) $user->department);
-        $canManage = $user->isAdmin() || in_array($user->role, ['procurement', 'purchasing'], true);
+        $canManage = $this->canAccess($user);
         $canConfirmLabels = $canManage || $user->role === 'store_staff'
             || str_contains($department, 'inventory') || str_contains($department, 'store');
         $onlyLabelConfirmation = count(array_diff(array_keys($request->all()), ['labels_applied_at'])) === 0;

@@ -36,7 +36,7 @@ class PurchaseOrderController extends Controller
         return $user && ($user->isAdmin() || in_array($user->role, ['procurement', 'purchasing'], true));
     }
 
-    /** Procurement and the Depot Manager can edit a PO at every stage (decision of 2026-12-28). */
+    /** Procurement and the Depot Manager create a PO, submit it, and edit it at every stage (2026-12-28 and 2026-12-29). */
     private function canEdit(): bool
     {
         $user = auth()->user();
@@ -144,8 +144,8 @@ class PurchaseOrderController extends Controller
     // ─────────────────────────────────────────────────────────────
     public function store(Request $request): JsonResponse
     {
-        if (! auth()->user()?->isAdmin()) {
-            return response()->json(['success' => false, 'message' => 'Only administrators can create purchase orders'], 403);
+        if (! $this->canEdit()) {
+            return response()->json(['success' => false, 'message' => 'Only Procurement, the Depot Manager or an Admin can create purchase orders'], 403);
         }
 
         if ($request->filled('po_number')) {
@@ -618,7 +618,7 @@ class PurchaseOrderController extends Controller
     private function submitLocked(PurchaseOrder $po): JsonResponse
     {
         abort_if($po->status === 'cancelled', 422, 'Cancelled purchase orders cannot be submitted');
-        if (! $this->canManage()) return response()->json(['message' => 'Only Procurement can submit a PO for approval'], 403);
+        if (! $this->canEdit()) return response()->json(['message' => 'Only Procurement or the Depot Manager can submit a PO for approval'], 403);
         if ($po->approval_status !== 'draft' && $po->approval_status !== 'rejected') {
             return response()->json(['message' => 'PO is already in the approval cycle'], 422);
         }

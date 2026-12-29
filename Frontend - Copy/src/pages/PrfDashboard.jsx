@@ -60,7 +60,7 @@ export default function PrfDashboard() {
     }
   }
 
-  const canSeePOs = ['admin', 'procurement', 'purchasing'].includes(user?.role)
+  const canSeePOs = ['admin', 'depot_manager', 'procurement', 'purchasing'].includes(user?.role)
   const isMaterialController = user?.role === 'material_controller'
 
   const showRequests = (nextStatus = 'all') => {

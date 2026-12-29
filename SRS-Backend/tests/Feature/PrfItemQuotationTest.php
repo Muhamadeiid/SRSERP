@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Prf;
 use App\Models\PrfItem;
 use App\Models\ProcurementSupplier;
+use App\Models\PurchaseOrder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Str;
@@ -148,37 +149,43 @@ class PrfItemQuotationTest extends TestCase
         $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", $payload)->assertForbidden();
     }
 
-    public function test_item_quotations_are_only_for_roles_with_the_trial_permission(): void
+    public function test_procurement_and_the_depot_manager_quote_and_create_the_po_and_the_igi(): void
     {
-        [$prf, $items] = $this->prfWithItems(2);
+        foreach (['procurement', 'depot_manager'] as $role) {
+            [$prf, $items] = $this->prfWithItems(1);
+            $supplier = $this->supplier();
+            Sanctum::actingAs($this->user($role));
+
+            $quote = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+                'supplier_id' => $supplier->id,
+                'received_date' => now()->toDateString(),
+                'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
+            ])->assertCreated()->json('data');
+            $po = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $quote))->assertCreated()->json('data');
+            $this->postJson("/api/procurement/pos/{$po['id']}/submit-approval")->assertOk();
+
+            PurchaseOrder::whereKey($po['id'])->update(['status' => 'received', 'approval_status' => 'approved']);
+            $igi = $this->postJson('/api/procurement/igis', [
+                'po_id' => $po['id'],
+                'date' => now()->toDateString(),
+                'items' => [['po_item_id' => $po['items'][0]['id'], 'description' => 'Item', 'qty_received' => 1]],
+            ])->assertCreated()->json('data');
+            $this->putJson("/api/procurement/igis/{$igi['id']}", ['delivery_note_no' => 'DN-1'])->assertOk();
+        }
+    }
+
+    public function test_other_roles_still_cannot_quote_or_create_a_po(): void
+    {
+        [$prf, $items] = $this->prfWithItems(1);
         $supplier = $this->supplier();
-        Sanctum::actingAs($this->user('procurement'));
-
-        // Procurement (no permission yet) cannot add an item quotation...
-        $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
-            'supplier_id' => $supplier->id,
-            'received_date' => now()->toDateString(),
-            'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
-        ])->assertForbidden();
-
-        // ...but keeps the older whole-PRF quotation.
-        $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
-            'supplier_id' => $supplier->id,
-            'price_before_vat' => 1000,
-            'technical_compliant' => true,
-            'ehs_compliant' => true,
-            'selected' => true,
-        ])->assertCreated()->assertJsonPath('data.price_before_vat', 1000);
-        $this->assertSame('approved', $prf->fresh()->status);
-
-        // Granting the permission from the matrix opens it for Procurement.
-        \Illuminate\Support\Facades\DB::table('role_permissions')->insert(['role' => 'procurement', 'permission_key' => 'procurement.item_quotations', 'created_at' => now(), 'updated_at' => now()]);
-        Sanctum::actingAs($this->user('procurement'));
-        $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
-            'supplier_id' => $supplier->id,
-            'received_date' => now()->toDateString(),
-            'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
-        ])->assertCreated();
+        foreach (['material_controller', 'ehs', 'staff'] as $role) {
+            Sanctum::actingAs($this->user($role));
+            $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+                'supplier_id' => $supplier->id,
+                'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
+            ])->assertForbidden();
+            $this->postJson('/api/procurement/pos', ['prf_id' => $prf->id])->assertForbidden();
+        }
     }
 
     public function test_po_and_igi_master_lists_load_without_signatures(): void
