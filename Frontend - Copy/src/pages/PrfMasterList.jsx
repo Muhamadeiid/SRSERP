@@ -6,7 +6,7 @@ import {
   Hourglass, CheckCircle2, Layers, X, ChevronDown, ChevronRight, Package,
 } from 'lucide-react'
 import { saveAs } from 'file-saver'
-import { getPrfs, mergePrfs, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
+import { getPrfs, mergePrfs, setPrfIgiConfirmation, PRF_STATUS_LABELS, PRF_STATUS_STYLES, cleanPrfNumber } from '../services/prfService'
 import { ageLabel, initials, STATUS_DOT, isPending } from '../components/procurement/prfListUi'
 import MasterListTabs from '../components/procurement/MasterListTabs'
 import { trackingKey } from '../utils/trackingNumber'
@@ -351,7 +351,11 @@ export default function PrfMasterList() {
 
       <Section id="prf-closed" icon={PackageCheck} title="Closed PRFs" subtitle="The goods have reached the store"
         accent="violet" rows={closedRows} loading={loading} err={err}
-        onExport={() => exportExcel(closedRows, 'closed')} emptyText="No closed PRFs yet" onOpen={open} showIgi />
+        onExport={() => exportExcel(closedRows, 'closed')} emptyText="No closed PRFs yet" onOpen={open} showIgi
+        onMarkIgi={canMerge ? async p => {
+          const { data } = await setPrfIgiConfirmation(p.id, !p.igi_confirmed_at)
+          setPrfs(current => current.map(row => row.id === p.id ? { ...row, ...data } : row))
+        } : undefined} />
     </div>
   )
 }
@@ -361,7 +365,7 @@ const SECTION_ACCENTS = {
   violet: { icon: 'bg-violet-100 text-violet-700', badge: 'bg-violet-50 text-violet-700 border-violet-200' },
 }
 
-function Section({ id, icon: Icon, title, subtitle, accent, rows, loading, err, onExport, emptyText, onOpen, showIgi }) {
+function Section({ id, icon: Icon, title, subtitle, accent, rows, loading, err, onExport, emptyText, onOpen, showIgi, onMarkIgi }) {
   const [openSection, setOpenSection] = useState(true)
   const a = SECTION_ACCENTS[accent]
   return (
@@ -384,12 +388,14 @@ function Section({ id, icon: Icon, title, subtitle, accent, rows, loading, err, 
           <Download className="h-3.5 w-3.5" /> Export Excel
         </button>
       </div>
-      {openSection && <div className="border-t border-neutral-100"><PrfTable rows={rows} loading={loading} err={err} emptyText={emptyText} onOpen={onOpen} showIgi={showIgi} /></div>}
+      {openSection && <div className="border-t border-neutral-100"><PrfTable rows={rows} loading={loading} err={err} emptyText={emptyText} onOpen={onOpen} showIgi={showIgi} onMarkIgi={onMarkIgi} /></div>}
     </section>
   )
 }
 
-function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false, selection = null, onToggle }) {
+function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false, selection = null, onToggle, onMarkIgi }) {
+  const [marking, setMarking] = useState(null)
+  const [markError, setMarkError] = useState('')
   const [sort, setSort] = useState({ key: '', direction: 1 })
   const value = (p, key) => ({
     '#': p.id, 'PRF Number': trackingKey(p.prf_number), Requester: p.requester?.name,
@@ -426,6 +432,7 @@ function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false, sele
 
   return (
     <div className="overflow-x-auto">
+      {markError && <p role="alert" className="px-4 py-2 text-sm text-red-700">{markError}</p>}
       <table className="w-full min-w-[860px] text-xs">
         <thead>
           <tr className="border-b border-neutral-100 bg-neutral-50/70">
@@ -488,8 +495,14 @@ function PrfTable({ rows, loading, err, emptyText, onOpen, showIgi = false, sele
                 {showIgi && <td className="px-4 py-3 text-center">
                   <button type="button" aria-label={`IGI completed for ${cleanPrfNumber(p.prf_number)}`}
                     aria-pressed={Boolean(p.igi_confirmed_at)}
-                    title={p.igi_confirmed_at ? 'All items received in approved IGIs' : 'Set automatically when every item passes its IGI'}
-                    disabled
+                    title={p.igi_confirmed_at ? 'IGI marked as done' : 'Mark IGI as done'}
+                    disabled={!onMarkIgi || marking !== null}
+                    onClick={async e => {
+                      e.stopPropagation()
+                      setMarking(p.id)
+                      setMarkError('')
+                      try { await onMarkIgi(p) } catch (error) { setMarkError(error.message) } finally { setMarking(null) }
+                    }}
                     className={`inline-grid h-7 w-7 place-items-center rounded border transition-colors disabled:cursor-default ${p.igi_confirmed_at ? 'border-green-500 bg-green-500 text-white' : 'border-neutral-300 bg-white text-neutral-300 hover:border-green-400'}`}>
                     <CheckCircle2 className="h-4 w-4" />
                   </button>

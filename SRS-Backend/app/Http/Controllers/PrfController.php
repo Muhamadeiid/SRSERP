@@ -622,10 +622,17 @@ class PrfController extends Controller
 
     public function setIgiConfirmation(Request $request, Prf $prf): JsonResponse
     {
-        // IGI done is set by PrfProgress when the last item passes its IGI.
         abort_unless(in_array(auth()->user()->role, ['admin', 'depot_manager', 'procurement', 'purchasing'], true), 403);
-
-        return response()->json(['message' => 'IGI done is set automatically when the PRF closes.'], 422);
+        $data = $request->validate(['confirmed' => 'required|boolean']);
+        return DB::transaction(function () use ($prf, $data) {
+            $locked = Prf::query()->lockForUpdate()->findOrFail($prf->id);
+            abort_unless($locked->status === 'closed', 422, 'Only closed PRFs can be marked');
+            $locked->update([
+                'igi_confirmed_at' => $data['confirmed'] ? now() : null,
+                'igi_confirmed_by' => $data['confirmed'] ? auth()->id() : null,
+            ]);
+            return response()->json(['success' => true, 'data' => $locked->only(['id', 'igi_confirmed_at', 'igi_confirmed_by'])]);
+        });
     }
 
     // POST /procurement/prfs/{prf}/reopen — one step back, for a mistake:
