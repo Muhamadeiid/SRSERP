@@ -247,7 +247,7 @@ class ProcurementRegistryController extends Controller
             // the score; a vendor already approved in the system keeps its standing.
             'status' => ($eligible || $supplier->status !== 'pending') ? $outcome : 'pending',
             'last_evaluated_at' => $date,
-            'next_evaluation_at' => $needsImprovement ? $date->copy()->addDays(30) : $date->copy()->addMonths(6),
+            'next_evaluation_at' => $needsImprovement ? $date->copy()->addDays(30) : $date->copy()->addMonthsNoOverflow(6),
             'improvement_requested_at' => $needsImprovement ? $date : null,
             'improvement_due_at' => $needsImprovement ? $date->copy()->addDays(30) : null,
             // Being evaluated means the 3-delivery gate was already passed.
@@ -259,9 +259,12 @@ class ProcurementRegistryController extends Controller
     /** Why a new evaluation cannot be recorded now, or null. */
     private function evaluationBlocked(ProcurementSupplier $supplier): ?string
     {
-        if ($supplier->successful_deliveries < 3) return 'Vendor evaluation starts after 3 successful deliveries';
-        if ($supplier->last_evaluated_at && $supplier->next_evaluation_at && $supplier->next_evaluation_at->isAfter(now()->addDays(7))) {
-            return 'The next vendor evaluation is not due yet';
+        if ($supplier->successful_deliveries < ProcurementSopPolicy::FIRST_EVALUATION_AFTER) {
+            return 'Vendor evaluation starts after 3 completed transactions (now ' . (int) $supplier->successful_deliveries . ')';
+        }
+        if ($supplier->last_evaluated_at && $supplier->next_evaluation_at
+            && $supplier->next_evaluation_at->isAfter(now()->addDays(ProcurementSopPolicy::EVALUATION_OPENS_DAYS_BEFORE))) {
+            return 'The next vendor evaluation is due on ' . $supplier->next_evaluation_at->format('d/m/Y');
         }
         return null;
     }
@@ -308,7 +311,7 @@ class ProcurementRegistryController extends Controller
             $supplier->update([
                 'latest_performance_percentage' => $percentage, 'status' => $outcome,
                 'last_evaluated_at' => now(),
-                'next_evaluation_at' => $needsImprovement ? now()->addDays(30) : now()->addMonths(6),
+                'next_evaluation_at' => $needsImprovement ? now()->addDays(30) : now()->addMonthsNoOverflow(6),
                 'improvement_requested_at' => $needsImprovement ? now() : null,
                 'improvement_due_at' => $needsImprovement ? now()->addDays(30) : null,
             ]);

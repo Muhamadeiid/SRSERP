@@ -7,6 +7,11 @@ use Illuminate\Support\Collection;
 
 class ProcurementSopPolicy
 {
+    /** Transactions (POs received) before a vendor's first evaluation; then every 6 months. */
+    public const FIRST_EVALUATION_AFTER = 3;
+    /** The next evaluation can be saved, and Procurement is reminded, this long before it is due. */
+    public const EVALUATION_OPENS_DAYS_BEFORE = 7;
+
     public static function directOrderCategoryAllowed(?string $category, array $allowedCategories): bool
     {
         $category = mb_strtolower(trim((string) $category));

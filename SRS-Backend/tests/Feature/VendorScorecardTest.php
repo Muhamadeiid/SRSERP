@@ -86,7 +86,7 @@ class VendorScorecardTest extends TestCase
         $this->assertNull($scores['c03']['score']);          // nothing says anything about quality
 
         $ratings = array_fill_keys(array_keys($scores), 5);
-        $this->postJson($url, ['ratings' => $ratings])->assertStatus(422);   // 3 deliveries first
+        $this->postJson($url, ['ratings' => $ratings])->assertStatus(422);   // 3 transactions first
         $vendor->update(['successful_deliveries' => 3]);
         $number = $this->postJson($url, ['ratings' => $ratings])->assertCreated()->json('data.evaluation_number');
         $this->assertMatchesRegularExpression('/^VEF-EG1-\d{3}$/', $number);
@@ -110,6 +110,58 @@ class VendorScorecardTest extends TestCase
         $scores = $this->suggestion($vendor);
         $this->assertSame([5, 'last'], [$scores['c03']['score'], $scores['c03']['source']]);
         $this->postJson($url, ['ratings' => $ratings])->assertStatus(422);   // not due yet
+    }
+
+    public function test_a_po_counts_once_and_the_first_evaluation_is_announced_after_three(): void
+    {
+        $user = $this->user('procurement');
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $vendor = $this->supplier();
+        $prf = Prf::create(['requested_by' => $user->id, 'date' => today(), 'status' => 'approved']);
+        $due = fn () => \App\Models\Notification::where('user_id', $user->id)
+            ->where('dedupe_key', 'like', "vendor-evaluation-{$vendor->id}-%")->pluck('dedupe_key')->all();
+
+        // Three POs; the first arrives in two IGIs and still counts once.
+        foreach ([2, 1, 1] as $n => $deliveries) {
+            $po = PurchaseOrder::create([
+                'prf_id' => $prf->id, 'date' => today(), 'status' => 'received', 'approval_status' => 'approved',
+                'supplier_id' => $vendor->id, 'created_by' => $user->id,
+            ]);
+            $this->assertSame($n, (int) $vendor->fresh()->successful_deliveries);
+            $this->artisan('procurement:dispatch-sop-reminders')->assertSuccessful();
+            $this->assertSame([], $due());
+            foreach (range(1, $deliveries) as $i) {
+                $igi = IncomingGoodsInspection::create([
+                    'igi_number' => 'IGI-T-' . Str::random(8), 'po_id' => $po->id, 'created_by' => $user->id, 'date' => today(),
+                    'status' => 'draft', 'approval_status' => 'pending_management', 'labels_applied_at' => now(),
+                ]);
+                $this->postJson("/api/procurement/igis/{$igi->id}/decision", ['action' => 'approve'])->assertOk();
+            }
+        }
+        $this->assertSame(3, (int) $vendor->fresh()->successful_deliveries);
+
+        // Announced once, however often the daily reminder runs.
+        $this->artisan('procurement:dispatch-sop-reminders')->assertSuccessful();
+        $this->artisan('procurement:dispatch-sop-reminders')->assertSuccessful();
+        $this->assertSame(["vendor-evaluation-{$vendor->id}-first"], $due());
+
+        // Then every 6 months: reminded and open a week before, not earlier.
+        $url = "/api/procurement/suppliers/{$vendor->id}/evaluations";
+        $ratings = array_fill_keys(array_map(fn ($n) => sprintf('c%02d', $n), range(1, 10)), 5);
+        $this->postJson($url, ['ratings' => $ratings])->assertCreated();
+        $next = $vendor->fresh()->next_evaluation_at;
+        $this->assertSame(now()->addMonthsNoOverflow(6)->toDateString(), $next->toDateString());
+
+        $this->travelTo($next->copy()->subDays(10));
+        $this->artisan('procurement:dispatch-sop-reminders')->assertSuccessful();
+        $this->assertCount(1, $due());
+        $this->postJson($url, ['ratings' => $ratings])->assertStatus(422);
+
+        $this->travelTo($next->copy()->subDays(6));
+        $this->artisan('procurement:dispatch-sop-reminders')->assertSuccessful();
+        $this->assertContains("vendor-evaluation-{$vendor->id}-" . $next->format('Y-m-d'), $due());
+        $this->postJson($url, ['ratings' => $ratings])->assertCreated();
     }
 
     private function suggestion(ProcurementSupplier $supplier): array

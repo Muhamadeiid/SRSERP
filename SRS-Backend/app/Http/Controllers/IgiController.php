@@ -400,9 +400,10 @@ class IgiController extends Controller
     {
         $locked = IncomingGoodsInspection::whereKey($igi->id)->lockForUpdate()->first();
         if (!$locked || $locked->supplier_delivery_counted_at) return;
-        $selectedQuotationId = PurchaseOrder::whereKey($igi->po_id)->value('selected_quotation_id');
-        if (!$selectedQuotationId) return;
-        $supplierId = \App\Models\ProcurementQuotation::whereKey($selectedQuotationId)->value('supplier_id');
+        // One PO is one transaction with the vendor, however many IGIs it arrives in.
+        $po = PurchaseOrder::whereKey($igi->po_id)->lockForUpdate()->first();
+        if (!$po || IncomingGoodsInspection::where('po_id', $po->id)->whereNotNull('supplier_delivery_counted_at')->exists()) return;
+        $supplierId = \App\Models\ProcurementQuotation::whereKey($po->selected_quotation_id)->value('supplier_id') ?? $po->supplier_id;
         if ($supplierId) {
             ProcurementSupplier::whereKey($supplierId)->increment('successful_deliveries');
             $locked->update(['supplier_delivery_counted_at' => now()]);
