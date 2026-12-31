@@ -135,6 +135,46 @@ class PrfCompletionTest extends TestCase
         $this->assertSame('completed', $status());
     }
 
+    public function test_items_recorded_together_go_to_the_requester_once_and_make_one_igi(): void
+    {
+        [$prf] = $this->prfWithItems(1);
+        $admin = $this->user('admin');
+        $requester = User::find($prf->requested_by);
+        $po = PurchaseOrder::create([
+            'prf_id' => $prf->id, 'date' => today(), 'status' => 'issued', 'approval_status' => 'approved',
+            'dispatched_at' => now(), 'created_by' => $admin->id,
+        ]);
+        $ids = collect([1, 2, 3])->map(fn ($n) => $po->items()->create([
+            'no' => $n, 'item_description' => "Together {$n}", 'qty' => 2, 'unit' => 'EA', 'unit_price' => 1,
+        ])->id);
+        $url = "/api/procurement/pos/{$po->id}/deliveries";
+        $record = function ($ids) use ($url, $admin) {
+            Sanctum::actingAs($admin);
+
+            return $this->postJson($url, ['items' => $ids->map(fn ($id) => ['id' => $id, 'qty' => 2])->values()->all()])
+                ->assertCreated()->json('batch_id');
+        };
+
+        // Three items recorded together: one notification, one batch, one IGI.
+        $batch = $record($ids);
+        $this->assertSame(1, \App\Models\Notification::where('user_id', $requester->id)->where('type', 'po_delivery')->count());
+        $this->assertCount(1, $po->fresh()->delivery_batches);
+        $this->assertCount(3, $po->fresh()->delivery_batches[0]['items']);
+        // The third is refused, so the IGI holds the other two.
+        Sanctum::actingAs($requester);
+        $igi = $this->postJson("{$url}/{$batch}/decision", ['accepted' => $ids->take(2)->all()])->assertOk()->json('igi_id');
+        $this->assertSame(1, $po->igis()->count());
+        $this->assertEquals($ids->take(2)->all(), \App\Models\IgiItem::where('igi_id', $igi)->orderBy('id')->pluck('po_item_id')->all());
+        $this->assertSame('received', $po->fresh()->status);
+
+        // Its replacement is a separate delivery with its own IGI.
+        $batch = $record($ids->slice(2));
+        Sanctum::actingAs($requester);
+        $this->postJson("{$url}/{$batch}/decision", ['accepted' => [$ids[2]]])->assertOk();
+        $this->assertSame(2, $po->igis()->count());
+        $this->assertSame('completed', $po->fresh()->status);
+    }
+
     public function test_a_manual_mark_is_never_taken_back_by_the_automatic_status(): void
     {
         [$prf, $items] = $this->prfWithItems(2);
