@@ -121,7 +121,7 @@ class SecurityBoundariesTest extends TestCase
         $user = $this->user();
         $this->withToken($user->createToken('staff')->plainTextToken)
             ->postJson('/api/procurement/prfs', [
-                'prf_number' => 'PRF-EG1-9999-2026', 'material_category' => ['Tools and Equipment'],
+                'prf_number' => 'PRF-EG1-9999-2026', 'material_category' => ['Tools and Equipment'], 'notes' => 'Test notes',
                 'items' => [['description' => 'Test item', 'quantity' => 1]],
             ])->assertForbidden();
         $this->assertSame(0, DB::table('prfs')->count());
@@ -147,7 +147,7 @@ class SecurityBoundariesTest extends TestCase
         }
         Schema::table('prfs', fn (Blueprint $table) => $table->text('notes_image')->nullable());
         $buyer = $this->user('purchasing');
-        $payload = ['prf_number' => '123', 'material_category' => ['Tools and Equipment'], 'items' => [['description' => 'Test item', 'quantity' => 1]]];
+        $payload = ['prf_number' => '123', 'material_category' => ['Tools and Equipment'], 'notes' => 'Test notes', 'items' => [['description' => 'Test item', 'quantity' => 1]]];
         $number = 'PRF-EG1-0123-' . now()->year;
         $this->withToken($buyer->createToken('buyer')->plainTextToken)->postJson('/api/procurement/prfs', $payload)
             ->assertCreated()->assertJsonPath('data.prf_number', $number);

@@ -132,7 +132,7 @@ class PrfCompletionTest extends TestCase
 
         // PRF: both can edit an approved PRF; the Depot Manager's edit needs no re-approval.
         $prfPayload = fn (string $description) => [
-            'material_category' => ['Consumables'],
+            'material_category' => ['Consumables'], 'notes' => 'Test notes',
             'items' => [['id' => $items[0]->id, 'description' => $description, 'quantity' => 2, 'unit' => 'pcs']],
         ];
         Sanctum::actingAs($depot);

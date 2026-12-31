@@ -30,7 +30,7 @@ const EMPTY_ITEM = {
   description: '',
   technical_specifications: '',
   quantity: '',
-  unit: 'pcs',
+  unit: 'EA',
   ehs_requirements: 'No EHS Required',
   required_by_date: '',
 }
@@ -117,7 +117,7 @@ export default function PrfNewPage() {
             description: item.description ?? '',
             technical_specifications: item.technical_specifications ?? '',
             quantity: String(item.quantity ?? ''),
-            unit: item.unit ?? 'pcs',
+            unit: item.unit ?? 'EA',
             ehs_requirements: item.ehs_requirements === 'SDS' ? 'SDS' : 'No EHS Required',
             required_by_date: duplicateId ? '' : (item.required_by_date ? String(item.required_by_date).slice(0, 10) : ''),
           })),
@@ -215,6 +215,11 @@ export default function PrfNewPage() {
     }
     if (form.material_category.includes('Others') && !otherCategory.trim()) {
       setErr('Please enter the custom Material Category')
+      return
+    }
+
+    if (!form.notes.trim()) {
+      setErr('Please write the Additional Notes / Instructions')
       return
     }
 
@@ -401,8 +406,8 @@ export default function PrfNewPage() {
                     <td className="px-2 py-2 text-center font-bold text-neutral-500 border border-neutral-200">{i + 1}</td>
                     <td className="px-2 py-2 border border-neutral-200"><input value={it.description} onChange={e => updateItem(i, 'description', e.target.value)} placeholder="Item name" className="w-full px-2 py-1 outline-none text-xs" /></td>
                     <td className="px-2 py-2 border border-neutral-200"><input value={it.technical_specifications} onChange={e => updateItem(i, 'technical_specifications', e.target.value)} placeholder="Specs / model" className="w-full px-2 py-1 outline-none text-xs" /></td>
-                    <td className="px-2 py-2 border border-neutral-200"><input type="number" min="0" step="0.01" value={it.quantity} onChange={e => updateItem(i, 'quantity', e.target.value)} className="w-full px-2 py-1 outline-none text-xs text-center" /></td>
-                    <td className="px-2 py-2 border border-neutral-200"><input value={it.unit} onChange={e => updateItem(i, 'unit', e.target.value)} placeholder="pcs" className="w-full px-2 py-1 outline-none text-xs text-center" /></td>
+                    <td className="px-2 py-2 border border-neutral-200"><input type="number" min="0" step="any" value={it.quantity} onChange={e => updateItem(i, 'quantity', e.target.value)} className="w-full px-2 py-1 outline-none text-xs text-center" /></td>
+                    <td className="px-2 py-2 border border-neutral-200"><input value={it.unit} onChange={e => updateItem(i, 'unit', e.target.value)} placeholder="EA" className="w-full px-2 py-1 outline-none text-xs text-center" /></td>
                     <td className="px-2 py-2 border border-neutral-200">
                       <select
                         value={it.ehs_requirements}
@@ -468,7 +473,7 @@ export default function PrfNewPage() {
         {/* ── Additional Notes (text + optional image) ── */}
         <div className="border-b-2 border-neutral-200">
           <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between">
-            <p className="text-xs font-bold text-secondary-700">Additional Notes / Instructions:</p>
+            <p className="text-xs font-bold text-secondary-700">Additional Notes / Instructions: <span className="text-red-500">*</span></p>
             {form.notes_images.length < MAX_NOTES_IMAGES && (
               <label className="flex items-center gap-1.5 px-3 py-1 text-[10px] font-bold text-primary bg-white hover:bg-primary/5 border border-primary/30 rounded-lg cursor-pointer transition-all">
                 <Upload className="w-3 h-3" /> {form.notes_images.length ? 'Add Images' : 'Attach Images'}
@@ -477,8 +482,8 @@ export default function PrfNewPage() {
             )}
           </div>
           <div className="px-4 py-3 space-y-3">
-            <textarea value={form.notes} onChange={e => set('notes', e.target.value)} rows={3}
-              className={INPUT + ' resize-none'} placeholder="Any additional context or special instructions..." />
+            <textarea required maxLength={2000} aria-label="Additional notes or instructions" value={form.notes} onChange={e => set('notes', e.target.value)} rows={3}
+              className={INPUT + ' resize-none'} placeholder="Required: write the notes or instructions for this request" />
 
             {form.notes_images.length > 0 && (
               <div>

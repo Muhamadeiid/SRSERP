@@ -30,13 +30,17 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($requester);
         $this->postJson('/api/procurement/prfs', [
             'date' => now()->toDateString(),
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'items' => [['description' => 'Missing category', 'quantity' => 1]],
         ])->assertUnprocessable()->assertJsonValidationErrors('material_category');
+        $this->postJson('/api/procurement/prfs', [
+            'date' => now()->toDateString(), 'material_category' => ['Consumables'], 'notes' => '  ',
+            'items' => [['description' => 'Missing notes', 'quantity' => 1]],
+        ])->assertUnprocessable()->assertJsonValidationErrors('notes');
 
         $prfId = $this->postJson('/api/procurement/prfs', [
             'date' => now()->toDateString(),
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [[
                 'description' => 'Workflow test item',
@@ -113,7 +117,7 @@ class PrfApprovalWorkflowTest extends TestCase
 
         Sanctum::actingAs($requester);
         $prfId = $this->postJson('/api/procurement/prfs', [
-            'date' => now()->toDateString(), 'delivery_location' => 'Kozzika', 'material_category' => ['Consumables'],
+            'date' => now()->toDateString(), 'delivery_location' => 'Kozzika', 'notes' => 'Test notes', 'material_category' => ['Consumables'],
             'items' => [['description' => 'Early approval item', 'quantity' => 1, 'unit' => 'pcs']],
         ])->assertCreated()->json('data.id');
 
@@ -151,14 +155,14 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($requester);
         $prfId = $this->postJson('/api/procurement/prfs', [
             'date' => now()->toDateString(),
-            'delivery_location' => 'Tura workshop',
+            'delivery_location' => 'Tura workshop', 'notes' => 'Test notes',
             'material_category' => ['Safety Equipment'],
             'items' => [['description' => 'Original item', 'quantity' => 1, 'unit' => 'pcs', 'ehs_requirements' => 'SDS']],
         ])->assertCreated()->json('data.id');
 
         $this->putJson("/api/procurement/prfs/{$prfId}", [
             'date' => now()->toDateString(),
-            'delivery_location' => 'Ganz depot',
+            'delivery_location' => 'Ganz depot', 'notes' => 'Test notes',
             'material_category' => ['Tools and Equipment'],
             'items' => [['description' => 'Updated item', 'quantity' => 2, 'unit' => 'pcs', 'ehs_requirements' => 'No EHS Required']],
         ])->assertOk()
@@ -169,7 +173,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($otherUser);
         $this->putJson("/api/procurement/prfs/{$prfId}", [
             'date' => now()->toDateString(),
-            'delivery_location' => 'Katamya',
+            'delivery_location' => 'Katamya', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Unauthorized edit', 'quantity' => 1]],
         ])->assertForbidden();
@@ -180,7 +184,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($requester);
         $this->putJson("/api/procurement/prfs/{$prfId}", [
             'date' => now()->toDateString(),
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Too late', 'quantity' => 1]],
         ])->assertForbidden();
@@ -188,7 +192,7 @@ class PrfApprovalWorkflowTest extends TestCase
 
         $cancelId = $this->postJson('/api/procurement/prfs', [
             'date' => now()->toDateString(),
-            'delivery_location' => 'Katamya',
+            'delivery_location' => 'Katamya', 'notes' => 'Test notes',
             'material_category' => ['Office Supply / Furniture'],
             'items' => [['description' => 'Cancel me', 'quantity' => 1, 'unit' => 'pcs']],
         ])->assertCreated()->json('data.id');
@@ -203,7 +207,7 @@ class PrfApprovalWorkflowTest extends TestCase
             Sanctum::actingAs($this->user('staff'));
             return $this->postJson('/api/procurement/prfs', [
                 'material_category' => ['Components and Parts'],
-                'delivery_location' => 'Kozzika',
+                'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
                 'items' => [['description' => $description, 'quantity' => 1]],
             ])->assertCreated()->assertJsonPath('data.prf_number', null)->json('data');
         };
@@ -233,7 +237,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($requester);
         $firstId = $this->postJson('/api/procurement/prfs', [
             'date' => '2026-10-15',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Tracked item', 'quantity' => 1]],
         ])->assertCreated()->json('data.id');
@@ -250,7 +254,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($requester);
         $nextId = $this->postJson('/api/procurement/prfs', [
             'date' => '2026-10-15',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Next tracked item', 'quantity' => 1]],
         ])->assertCreated()->assertJsonPath('data.prf_number', null)->json('data.id');
@@ -271,7 +275,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($requester);
         $this->postJson('/api/procurement/prfs', [
             'date' => '2026-10-26',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Contact test item', 'quantity' => 1]],
         ])->assertCreated()
@@ -286,7 +290,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($procurement);
         $this->postJson('/api/procurement/prfs', [
             'date' => '2096-11-03',
-            'delivery_location' => 'Ganz depot',
+            'delivery_location' => 'Ganz depot', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Procurement item', 'quantity' => 1, 'unit' => 'pcs']],
         ])->assertCreated()
@@ -303,7 +307,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($requester);
         $prfId = $this->postJson('/api/procurement/prfs', [
             'date' => '2026-10-25',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [
                 ['description' => 'Bearing', 'quantity' => 4, 'unit' => 'pcs'],
@@ -314,7 +318,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($materialController);
         $this->putJson("/api/procurement/prfs/{$prfId}", [
             'date' => '2026-10-25',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [
                 ['description' => 'Bearing', 'quantity' => 6, 'unit' => 'pcs'],
@@ -338,7 +342,7 @@ class PrfApprovalWorkflowTest extends TestCase
             'prf_number' => 'PRF-EG1-0101-2097',
             'requested_by' => $requester->id,
             'date' => '2097-01-01',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'status' => 'pending_procurement',
         ]);
@@ -349,7 +353,7 @@ class PrfApprovalWorkflowTest extends TestCase
 
         $payload = [
             'date' => '2097-01-01',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Procurement edit', 'quantity' => 2, 'unit' => 'pcs', 'ehs_requirements' => 'No EHS Required']],
         ];
@@ -371,7 +375,7 @@ class PrfApprovalWorkflowTest extends TestCase
             'prf_number' => 'PRF-EG1-0103-2097',
             'requested_by' => $this->user('staff')->id,
             'date' => '2097-01-01',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'status' => 'approved',
         ]);
@@ -380,7 +384,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($this->user('procurement'));
         $this->putJson("/api/procurement/prfs/{$prf->id}", [
             'date' => '2097-01-01',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Bolt M8', 'quantity' => 2, 'unit' => 'pcs']],
         ])->assertOk()->assertJsonPath('data.status', 'pending_depot');
@@ -398,7 +402,7 @@ class PrfApprovalWorkflowTest extends TestCase
             'prf_number' => 'PRF-EG1-0102-2097',
             'requested_by' => $requester->id,
             'date' => '2097-01-02',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Safety Equipment'],
             'status' => 'pending_ehs',
         ]);
@@ -410,7 +414,7 @@ class PrfApprovalWorkflowTest extends TestCase
         Sanctum::actingAs($ehs);
         $this->putJson("/api/procurement/prfs/{$prf->id}", [
             'date' => '2097-01-02',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Safety Equipment'],
             'items' => [['description' => 'Changed illegally', 'quantity' => 99]],
         ])->assertForbidden();

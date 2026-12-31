@@ -62,7 +62,7 @@ class PrfNotesImagesTest extends TestCase
     {
         return array_merge([
             'date' => '2096-11-25',
-            'delivery_location' => 'Kozzika',
+            'delivery_location' => 'Kozzika', 'notes' => 'Test notes',
             'material_category' => ['Components and Parts'],
             'items' => [['description' => 'Brake pad', 'quantity' => 4, 'unit' => 'pcs']],
         ], $extra);

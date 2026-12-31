@@ -78,7 +78,7 @@ class PrfRescheduleTest extends TestCase
     {
         return [
             'date' => $date,
-            'material_category' => ['Components and Parts'],
+            'material_category' => ['Components and Parts'], 'notes' => 'Test notes',
             'items' => [['description' => 'Brake pad', 'quantity' => 2, 'unit' => 'pcs']],
             'rescheduled_from_id' => $fromId,
         ];
