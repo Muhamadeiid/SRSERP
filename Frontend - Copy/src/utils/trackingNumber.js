@@ -7,6 +7,9 @@ export const trackingSequence = number => {
   return m ? Number(m[2]) : null
 }
 
+/** A PO gets its number at the last approval. */
+export const poNumber = po => po?.po_number || 'No number yet'
+
 /** Sort key: by year, then by sequence. */
 export const trackingKey = number =>
   (number || '~~~~ZZZZ').replace(PATTERN, '$1-$3-$2').replace(/(\d+)/g, d => d.padStart(6, '0'))

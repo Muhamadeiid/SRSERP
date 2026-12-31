@@ -130,7 +130,7 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
                   {po ? (
                     <button onClick={() => navigate(`/purchase-order/${po.id}`)}
                       className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-neutral-200 text-secondary text-xs font-bold rounded-lg hover:bg-neutral-50">
-                      <FileText className="w-3.5 h-3.5" /> {po.po_number}
+                      <FileText className="w-3.5 h-3.5" /> {po.po_number || 'PO (no number yet)'}
                     </button>
                   ) : canCreatePO && (
                     <button onClick={() => navigate(`/purchase-order/new/${prf.id}?quote=${q.id}`)}

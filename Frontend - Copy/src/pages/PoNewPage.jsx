@@ -27,7 +27,6 @@ export default function PoNewPage() {
   const [budgets, setBudgets] = useState([])
 
   const [form, setForm] = useState({
-    po_number:        '',
     date:             today(),
     category:         '',
     vendor:           '',
@@ -146,7 +145,6 @@ export default function PoNewPage() {
     try {
       const payload = {
         prf_id:           parseInt(prfId),
-        po_number:        form.po_number.trim() || undefined,
         date:             form.date,
         category:         form.category,
         vendor:           form.vendor,
@@ -233,12 +231,7 @@ export default function PoNewPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-neutral-100">
             <div className="px-5 py-4">
               <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider mb-1.5">PO Number</p>
-              <input
-                value={form.po_number}
-                onChange={e => set('po_number', e.target.value)}
-                placeholder="e.g. POF-EG1-0001-2026"
-                className={INPUT}
-              />
+              <p className="text-sm text-neutral-500">Assigned after the last approval</p>
             </div>
             <div className="px-5 py-4">
               <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider mb-1.5">Date</p>
@@ -493,7 +486,7 @@ export default function PoNewPage() {
           </div>
           <div>
             <p className="text-sm font-bold text-secondary-700">PO Created!</p>
-            <p className="text-xs text-neutral-400 mt-0.5">{submitted.po_number} — Ready to issue.</p>
+            <p className="text-xs text-neutral-400 mt-0.5">Submit it for approval. The PO number comes with the last approval.</p>
           </div>
         </div>
       )}

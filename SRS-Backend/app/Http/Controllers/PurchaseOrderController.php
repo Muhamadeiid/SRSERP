@@ -228,12 +228,9 @@ class PurchaseOrderController extends Controller
             return response()->json(['success' => false, 'message' => 'Only Procurement, the Depot Manager or an Admin can create purchase orders'], 403);
         }
 
-        if ($request->filled('po_number')) {
-            $request->merge(['po_number' => TrackingNumber::normalize((string) $request->input('po_number'))]);
-        }
+        abort_if($request->filled('po_number'), 422, 'The PO number is assigned after the last approval');
         $v = Validator::make($request->all(), [
             'prf_id'           => 'required|exists:prfs,id',
-            'po_number'        => 'nullable|string|max:64|unique:purchase_orders,po_number',
             'date'             => 'nullable|date',
             'category'         => 'nullable|string|max:255',
             'vendor'           => 'nullable|string|max:500',
@@ -332,7 +329,7 @@ class PurchaseOrderController extends Controller
             $withholdingType = $data['withholding_type'] ?? 'none';
 
             $po = PurchaseOrder::create([
-                'po_number'        => $data['po_number'] ?? PurchaseOrder::generateNumber(),
+                'po_number'        => null, // given at the last approval
                 'prf_id'           => $prf->id,
                 'created_by'       => auth()->id(),
                 'date'             => $data['date'] ?? now()->toDateString(),
@@ -413,6 +410,7 @@ class PurchaseOrderController extends Controller
         }
 
         if ($request->filled('po_number')) {
+            abort_if(! $po->po_number, 422, 'The PO number is assigned after the last approval');
             $request->merge(['po_number' => TrackingNumber::normalize((string) $request->input('po_number'))]);
         }
         $v = Validator::make($request->all(), [
@@ -560,7 +558,7 @@ class PurchaseOrderController extends Controller
             // Cancelling a PO cancels only that PO (decision of 2026-12-23): the
             // PRF stays as it is, so its items can get a corrected quotation or
             // a new PO, and the PO number is released for the next PO.
-            if ($cancellingNow) {
+            if ($cancellingNow && $po->po_number) {
                 $po->update(['po_number' => PurchaseOrder::voidNumber($po->po_number, $po->id)]);
             }
 
@@ -669,7 +667,7 @@ class PurchaseOrderController extends Controller
         $po->update(['approval_status' => 'pending_procurement']);
         Notification::resolveFor('purchase_order_id', $po->id);
         Notification::notifyRole('procurement', 'po_approval_required', 'Purchase Order changed — approval needed',
-            "{$user->name} changed PO {$po->po_number}. It needs your approval again.",
+            "{$user->name} changed {$po->label()}. It needs your approval again.",
             ['purchase_order_id' => $po->id, 'path' => "/purchase-order/{$po->id}"], true);
     }
 
@@ -738,7 +736,7 @@ class PurchaseOrderController extends Controller
             $po->update(['vendor' => $selected->supplier->company_name]);
         }
         $po->update(['approval_status' => 'pending_procurement']);
-        Notification::notifyRole('procurement', 'po_approval_required', 'Purchase Order awaiting approval', "PO {$po->po_number} is ready for Procurement approval.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
+        Notification::notifyRole('procurement', 'po_approval_required', 'Purchase Order awaiting approval', "{$po->label()} is ready for Procurement approval.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
         return response()->json(['success' => true, 'data' => $po->fresh(['approvals.approver','selectedQuotation.supplier'])]);
     }
 
@@ -749,7 +747,7 @@ class PurchaseOrderController extends Controller
             $locked = PurchaseOrder::whereKey($po->id)->lockForUpdate()->firstOrFail();
             abort_if($locked->approval_status !== $expectedStage, 409, 'The approval stage changed. Refresh the PO and try again.');
             return $this->decideLocked($request, $locked);
-        });
+        }, 3);
     }
 
     private function decideLocked(Request $request, PurchaseOrder $po): JsonResponse
@@ -778,19 +776,21 @@ class PurchaseOrderController extends Controller
             Notification::resolveFor('purchase_order_id', $po->id);
             if ($data['action']==='reject') {
                 $po->update(['approval_status'=>'rejected']);
-                Notification::notifyUser($po->created_by, 'po_rejected', 'Purchase Order rejected', "PO {$po->po_number} was rejected.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
+                Notification::notifyUser($po->created_by, 'po_rejected', 'Purchase Order rejected', "{$po->label()} was rejected.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
             }
             else {
                 $values=['approval_status'=>$stage['next']];
                 // A PO approved again after a change keeps its delivery status.
                 if ($stage['next']==='approved' && $po->status === 'draft') $values['status']='issued';
+                // The number is given once, at the last approval; a PO approved again keeps it.
+                if ($stage['next']==='approved' && !$po->po_number) $values['po_number']=PurchaseOrder::generateNumber($po->date?->year);
                 $po->update($values);
                 if ($stage['next'] === 'pending_logistics') {
-                    Notification::notifyRole('material_controller', 'po_approval_required', 'Purchase Order awaiting Logistics approval', "PO {$po->po_number} requires your approval as Logistics Manager.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
+                    Notification::notifyRole('material_controller', 'po_approval_required', 'Purchase Order awaiting Logistics approval', "{$po->label()} requires your approval as Logistics Manager.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
                 } elseif ($stage['next'] === 'pending_depot') {
-                    Notification::notifyRole('depot_manager', 'po_approval_required', 'Purchase Order awaiting Depot approval', "PO {$po->po_number} requires your approval.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
+                    Notification::notifyRole('depot_manager', 'po_approval_required', 'Purchase Order awaiting Depot approval', "{$po->label()} requires your approval.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
                 } elseif ($stage['next'] === 'approved') {
-                    Notification::notifyUser($po->created_by, 'po_approved', 'Purchase Order approved', "PO {$po->po_number} is approved and ready to dispatch.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
+                    Notification::notifyUser($po->created_by, 'po_approved', 'Purchase Order approved', "{$po->label()} is approved and ready to dispatch.", ['purchase_order_id'=>$po->id,'path'=>"/purchase-order/{$po->id}"], true);
                 }
             }
             return response()->json(['success'=>true,'data'=>$po->fresh(['approvals.approver:id,name,e_signature','selectedQuotation.supplier'])]);

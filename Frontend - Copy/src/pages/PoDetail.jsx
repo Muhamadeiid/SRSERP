@@ -7,6 +7,7 @@ import { IGI_STATUS_LABELS, IGI_STATUS_STYLES } from '../services/igiService'
 import { poApprovalCycle } from '../utils/poApprovalCycle'
 import PoDeliveries from '../components/procurement/PoDeliveries'
 import { VAT_RATE, WITHHOLDING_TYPES, poTotals } from '../utils/poTax'
+import { poNumber } from '../utils/trackingNumber'
 
 const fmt      = (n) => (n == null ? '—' : Number(n).toLocaleString('en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 const fmtShort = (d) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
@@ -72,7 +73,6 @@ export default function PoDetail() {
     setSavingNo(true)
     try {
       await updatePo(id, { po_number: poNoDraft.trim() })
-      setPo(null)
       setPo((await getPo(id))?.data ?? null)
       setEditingNo(false)
     } catch (e) {
@@ -100,7 +100,6 @@ export default function PoDetail() {
     setBusy(true)
     try {
       await updatePo(id, { status })
-      setPo(null)
       setPo((await getPo(id))?.data ?? null)
     } catch (e) {
       alert(e.message)
@@ -111,19 +110,18 @@ export default function PoDetail() {
 
   const submitApproval = async () => {
     setBusy(true)
-    try { await submitPoApproval(id); setPo(null); setPo((await getPo(id))?.data ?? null) } catch(e){ alert(e.message) } finally { setBusy(false) }
+    try { await submitPoApproval(id); setPo((await getPo(id))?.data ?? null) } catch(e){ alert(e.message) } finally { setBusy(false) }
   }
 
   const approvalDecision = async action => {
     setBusy(true)
-    try { await decidePo(id,{action, expected_stage: po.approval_status}); setPo(null); setPo((await getPo(id))?.data ?? null) } catch(e){ alert(e.message) } finally { setBusy(false) }
+    try { await decidePo(id,{action, expected_stage: po.approval_status}); setPo((await getPo(id))?.data ?? null) } catch(e){ alert(e.message) } finally { setBusy(false) }
   }
 
   const saveDispatch = async e => {
     e.preventDefault(); setBusy(true)
     try {
       await updatePo(id, dispatchForm)
-      setPo(null)
       setPo((await getPo(id))?.data ?? null); setDispatchForm(null)
     } catch (e2) { alert(e2.message) } finally { setBusy(false) }
   }
@@ -132,7 +130,6 @@ export default function PoDetail() {
     e.preventDefault(); setBusy(true)
     try {
       await updatePo(id, { ...paymentForm, payment_status: 'paid' })
-      setPo(null)
       setPo((await getPo(id))?.data ?? null); setPaymentForm(null)
     } catch (e2) { alert(e2.message) } finally { setBusy(false) }
   }
@@ -167,7 +164,6 @@ export default function PoDetail() {
           stock: it.stock || null, average_con: it.average_con || null, remark: it.remark || null,
         })),
       })
-      setPo(null)
       setPo((await getPo(id))?.data ?? null); setEditForm(null)
     } catch (e2) { alert(e2.message) } finally { setBusy(false) }
   }
@@ -198,7 +194,7 @@ export default function PoDetail() {
   const canEditPo      = canEditData && po.status !== 'cancelled'
   const canEditTax     = canEditPo
   if (po.receipt_only) return <main className="mx-auto max-w-4xl space-y-4 p-6">
-    <h1 className="text-xl font-bold">{po.po_number}</h1>
+    <h1 className="text-xl font-bold">{poNumber(po)}</h1>
     <PoDeliveries po={po} requester onRefresh={load} />
   </main>
 
@@ -239,8 +235,8 @@ export default function PoDetail() {
                 </span>
               ) : (
                 <span className="flex items-center gap-2">
-                  {po.po_number}
-                  {canEditData && (
+                  {po.po_number || <span className="text-lg text-neutral-400">PO number assigned after the last approval</span>}
+                  {canEditData && po.po_number && (
                     <button onClick={startEditNo}
                       className="p-1 rounded-md text-neutral-300 hover:text-primary hover:bg-primary/10 transition-colors">
                       <Pencil className="w-3.5 h-3.5" />
@@ -444,7 +440,7 @@ export default function PoDetail() {
             </button>}
             {canEdit && !goodsReceived && confirmCancel && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5">
-                <span className="text-xs text-red-700">Cancel this PO only? The PRF stays open and {po.po_number} goes to the next PO.</span>
+                <span className="text-xs text-red-700">Cancel this PO only? The PRF stays open{po.po_number && ` and ${po.po_number} goes to the next PO`}.</span>
                 <button onClick={() => { setConfirmCancel(false); changeStatus('cancelled') }} disabled={busy}
                   className="px-3 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-md disabled:opacity-50">
                   Yes, cancel PO

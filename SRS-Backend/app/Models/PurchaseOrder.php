@@ -188,39 +188,59 @@ class PurchaseOrder extends Model
         $this->update(['tax' => $tax, 'withholding_tax' => $withholding, 'withholding_tax_additive' => false]);
     }
 
+    /** Name used in messages: a PO has no number before its last approval. */
+    public function label(): string
+    {
+        return $this->po_number
+            ? "PO {$this->po_number}"
+            : 'The PO for ' . ($this->prf?->prf_number ?: "PRF #{$this->prf_id}");
+    }
+
     /**
-     * Next PO number: POF-EG1-{SEQ4}-{YEAR}.
+     * Next PO number: POF-EG1-{SEQ4}-{YEAR}, given at the last approval.
      *
-     * A cancelled PO gives its number back (it is renamed "<number>-VOID"),
-     * so the lowest released number is used first; otherwise the highest
-     * number in use + 1. Call inside a transaction: the rows are locked.
+     * It follows the last approved PO (2026-12-31) and skips a number another
+     * PO already holds. A cancelled PO gives its number back (it is renamed
+     * "<number>-VOID"), so a lower released number is used first.
+     * Call inside a transaction: the rows are locked.
      */
     public static function generateNumber(?int $year = null): string
     {
         $year   = $year ?: (int) date('Y');
 
-        $numbers = static::where(fn ($query) => $query
+        $rows = static::where(fn ($query) => $query
             ->where('po_number', 'like', "POF-EG1-%-{$year}%")
             ->orWhere('po_number', 'like', "POF-EG1-{$year}-%"))
             ->lockForUpdate()
-            ->pluck('po_number');
+            ->get(['id', 'po_number', 'status', 'approval_status']);
 
         $inUse = [];
         $released = [];
-        foreach ($numbers as $number) {
-            $parts = TrackingNumber::parse($number, $year);
+        $lastApproved = 0;
+        foreach ($rows as $row) {
+            $parts = TrackingNumber::parse($row->po_number, $year);
             if (! $parts || $parts['year'] !== $year) {
                 continue;
             }
-            if ($parts['suffix'] === '') {
-                $inUse[$parts['sequence']] = true;
-            } else {
+            if ($parts['suffix'] !== '') {
                 $released[] = $parts['sequence'];
+                continue;
+            }
+            $inUse[$parts['sequence']] = true;
+            if ($row->approval_status === 'approved' || in_array($row->status, ['issued', 'received', 'completed'], true)) {
+                $lastApproved = max($lastApproved, $parts['sequence']);
             }
         }
 
-        $free = array_values(array_filter(array_unique($released), fn (int $seq) => !isset($inUse[$seq])));
-        $next = $free ? min($free) : (($inUse ? max(array_keys($inUse)) : 0) + 1);
+        $next = $lastApproved + 1;
+        while (isset($inUse[$next])) {
+            $next++;
+        }
+        foreach ($released as $sequence) {
+            if (! isset($inUse[$sequence])) {
+                $next = min($next, $sequence);
+            }
+        }
 
         return TrackingNumber::format('POF', $next, $year);
     }

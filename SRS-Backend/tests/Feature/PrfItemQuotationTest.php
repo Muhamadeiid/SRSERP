@@ -97,7 +97,11 @@ class PrfItemQuotationTest extends TestCase
         $this->assertSame('approved', $prf->fresh()->status);
         $po2 = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q2))->assertCreated()->json('data');
         $this->assertSame('completed', $prf->fresh()->status);
-        $this->assertNotSame($po1['po_number'], $po2['po_number']);
+        // No number before the last approval, and it cannot be typed.
+        $this->assertNull($po1['po_number']);
+        $this->assertNull($po2['po_number']);
+        $this->putJson("/api/procurement/pos/{$po1['id']}", ['po_number' => 'POF-EG1-0900-2026'])->assertStatus(422);
+        $this->postJson('/api/procurement/pos', ['po_number' => 'POF-EG1-0900-2026'] + $this->poPayload($prf, $q1))->assertStatus(422);
         $this->assertCount(2, $po1['items']);
         $this->assertCount(1, $po2['items']);
 
@@ -235,7 +239,12 @@ class PrfItemQuotationTest extends TestCase
         $po1 = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q1))->assertCreated()->json('data');
         $po2 = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q2))->assertCreated()->json('data');
         $seq = fn (string $number) => \App\Services\TrackingNumber::parse($number)['sequence'];
-        $this->assertSame($seq($po1['po_number']) + 1, $seq($po2['po_number']));
+        // Numbers follow the approvals, whichever PO was created first.
+        $second = $this->approve($po2);
+        $first = $this->approve($po1);
+        $this->assertSame($seq($second) + 1, $seq($first));
+        [$po1, $po2] = [['po_number' => $second] + $po2, ['po_number' => $first] + $po1];
+        [$q1, $q2, $items] = [$q2, $q1, [$items[1], $items[0]]];
 
         $this->assertSame('completed', $prf->fresh()->status);
 
@@ -254,13 +263,13 @@ class PrfItemQuotationTest extends TestCase
 
         // ...and its new PO takes the released number back.
         $redo = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q1b))->assertCreated()->json('data');
-        $this->assertSame($po1['po_number'], $redo['po_number']);
+        $this->assertSame($po1['po_number'], $this->approve($redo));
 
         // Cancelling the same number twice keeps both cancelled rows unique.
         $this->putJson("/api/procurement/pos/{$redo['id']}", ['status' => 'cancelled'])
             ->assertOk()->assertJsonPath('data.po_number', $po1['po_number'] . "-VOID-{$redo['id']}");
         $again = $this->postJson('/api/procurement/pos', $this->poPayload($prf, $q1b))->assertCreated()->json('data');
-        $this->assertSame($po1['po_number'], $again['po_number']);
+        $this->assertSame($po1['po_number'], $this->approve($again));
         $this->assertSame($seq($po2['po_number']) + 1, $seq(\App\Models\PurchaseOrder::generateNumber()));
     }
 
@@ -274,11 +283,11 @@ class PrfItemQuotationTest extends TestCase
 
         $first = $this->postJson('/api/procurement/pos', $payload)->assertCreated()->json('data');
         $this->postJson('/api/procurement/pos', $payload)->assertStatus(422);
-        $this->putJson("/api/procurement/pos/{$first['id']}", ['status' => 'cancelled'])->assertOk();
+        // Cancelled before approval: there is no number to void.
+        $this->putJson("/api/procurement/pos/{$first['id']}", ['status' => 'cancelled'])->assertOk()->assertJsonPath('data.po_number', null);
         $this->assertSame('approved', $prf->fresh()->status);
 
         $second = $this->postJson('/api/procurement/pos', $payload)->assertCreated()->json('data');
-        $this->assertSame($first['po_number'], $second['po_number']);
         $this->getJson("/api/procurement/prfs/{$prf->id}")->assertOk()->assertJsonPath('data.purchase_order.id', $second['id']);
     }
 
@@ -388,6 +397,40 @@ class PrfItemQuotationTest extends TestCase
         // Unticking a criterion sends it back to Pending.
         $this->putJson("/api/procurement/suppliers/{$supplier['id']}", ['clear_warranty_terms' => false])
             ->assertOk()->assertJsonPath('data.status', 'pending');
+    }
+
+    public function test_the_po_number_follows_the_last_approved_po_and_skips_numbers_in_use(): void
+    {
+        [$prf] = $this->prfWithItems(1);
+        $make = fn (?string $number, string $approval, string $status = 'draft') => PurchaseOrder::create([
+            'prf_id' => $prf->id, 'po_number' => $number, 'date' => '2094-03-01', 'status' => $status,
+            'approval_status' => $approval, 'created_by' => $this->user('admin')->id,
+        ]);
+        $make('POF-EG1-0004-2094', 'approved', 'issued');
+        $make('POF-EG1-0005-2094', 'draft');
+        $make('POF-EG1-0040-2094', 'draft');
+        $po = $make(null, 'draft');
+
+        Sanctum::actingAs($this->user('admin'));
+        $number = $this->approve(['id' => $po->id]);
+        $this->assertSame('POF-EG1-0006-2094', $number);
+        // Approved again after a change: same number.
+        $this->assertSame($number, $this->approve(['id' => $po->id]));
+        $this->assertSame('POF-EG1-0007-2094', PurchaseOrder::generateNumber(2094));
+    }
+
+    /** Runs the three approvals as admin; returns the number given at the last one. */
+    private function approve(array $po): ?string
+    {
+        PurchaseOrder::whereKey($po['id'])->update(['approval_status' => 'pending_procurement']);
+        $before = PurchaseOrder::find($po['id'])->po_number;
+        foreach (['pending_logistics', 'pending_depot', 'approved'] as $next) {
+            $this->assertSame($before, PurchaseOrder::find($po['id'])->po_number);
+            $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])
+                ->assertOk()->assertJsonPath('data.approval_status', $next);
+        }
+
+        return PurchaseOrder::find($po['id'])->po_number;
     }
 
     private function poPayload(Prf $prf, array $quote): array

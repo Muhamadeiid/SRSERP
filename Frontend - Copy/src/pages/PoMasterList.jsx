@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { getPos, getPo, PO_STATUS_LABELS, PO_STATUS_STYLES } from '../services/poService'
 import { cleanPrfNumber } from '../services/prfService'
-import { trackingKey } from '../utils/trackingNumber'
+import { poNumber, trackingKey } from '../utils/trackingNumber'
 import { ageLabel } from '../components/procurement/prfListUi'
 import MasterListTabs from '../components/procurement/MasterListTabs'
 import { exportMasterList } from '../utils/exportMasterList'
@@ -94,7 +94,7 @@ export default function PoMasterList() {
       { header: 'IGI', key: 'igi', width: 22 },
     ],
     rows: rows.map((p, i) => ({
-      idx: i + 1, po: p.po_number, prf: cleanPrfNumber(p.prf?.prf_number) || '—', supplier: supplierOf(p),
+      idx: i + 1, po: poNumber(p), prf: cleanPrfNumber(p.prf?.prf_number) || '—', supplier: supplierOf(p),
       requester: p.prf?.requester?.name || '—', date: fmtShort(p.date), items: p.items?.length ?? 0,
       total: Number(poTotal(p).toFixed(2)), status: PO_STATUS_LABELS[p.status] || p.status,
       approval: APPROVAL_LABELS[p.approval_status] || p.approval_status || '—', igi: p.igi?.igi_number || '—',
@@ -200,7 +200,7 @@ export default function PoMasterList() {
                 {rows.map((p, i) => (
                   <tr key={p.id} onClick={() => navigate(`/procurement/po/${p.id}`)} className="group cursor-pointer transition-colors hover:bg-primary/[0.035]">
                     <td className="px-4 py-3 text-center font-semibold tabular-nums text-neutral-300">{i + 1}</td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-[12.5px] font-bold text-secondary-700 group-hover:text-primary">{p.po_number}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-[12.5px] font-bold text-secondary-700 group-hover:text-primary">{poNumber(p)}</td>
                     <td className="whitespace-nowrap px-4 py-3">
                       {p.prf ? (
                         <button type="button" onClick={e => { e.stopPropagation(); navigate(`/procurement/${p.prf_id}`) }}
