@@ -90,6 +90,51 @@ class PrfCompletionTest extends TestCase
         $this->putJson("/api/procurement/pos/{$po2['id']}", ['status' => 'cancelled'])->assertStatus(422);
     }
 
+    public function test_a_po_completes_when_the_requester_accepts_everything_delivered(): void
+    {
+        [$prf, $items] = $this->prfWithItems(1);
+        $admin = $this->user('admin');
+        $requester = User::find($prf->requested_by);
+        Sanctum::actingAs($admin);
+        $quote = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $this->supplier()->id, 'received_date' => '2096-12-01',
+            'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
+        ])->assertCreated()->json('data');
+        $po = $this->createPo($prf, $quote, $items[0]);
+        $lineId = PurchaseOrder::find($po['id'])->items()->value('id');
+        PurchaseOrder::whereKey($po['id'])->update(['status' => 'issued', 'approval_status' => 'approved', 'dispatched_at' => now()]);
+        $url = "/api/procurement/pos/{$po['id']}";
+        $status = fn () => PurchaseOrder::find($po['id'])->status;
+        $row = fn () => collect($this->getJson('/api/procurement/pos?list=1')->assertOk()->json('data'))->firstWhere('id', $po['id']);
+        $deliver = function (float $qty, bool $accept) use ($url, $lineId, $admin, $requester, $row) {
+            Sanctum::actingAs($admin);
+            $batch = $this->postJson("{$url}/deliveries", ['items' => [['id' => $lineId, 'qty' => $qty]]])->assertCreated()->json('batch_id');
+            $this->assertTrue($row()['awaiting_requester']);
+            Sanctum::actingAs($requester);
+            $igi = $this->postJson("{$url}/deliveries/{$batch}/decision", ['accepted' => $accept ? [$lineId] : []])->assertOk()->json('igi_id');
+            Sanctum::actingAs($admin);
+            $this->assertFalse($row()['awaiting_requester']);
+
+            return $igi;
+        };
+
+        $this->assertNull($deliver(2, false));       // refused: nothing received
+        $this->assertSame('issued', $status());
+        $deliver(1, true);                           // half of it
+        $this->assertSame('received', $status());
+        $igi = $deliver(1, true);                    // the rest: Completed, the IGI is still a draft
+        $this->assertSame('completed', $status());
+        $this->assertSame('completed', $prf->fresh()->status);   // the PRF closes with the approved IGI
+
+        // Goods rejected later are due again.
+        $this->postJson('/api/procurement/rejected-goods', [
+            'igi_id' => $igi, 'item_description' => 'Item', 'quantity_affected' => 1, 'reason' => 'Damaged',
+        ])->assertCreated();
+        $this->assertSame('received', $status());
+        $deliver(1, true);
+        $this->assertSame('completed', $status());
+    }
+
     public function test_a_manual_mark_is_never_taken_back_by_the_automatic_status(): void
     {
         [$prf, $items] = $this->prfWithItems(2);

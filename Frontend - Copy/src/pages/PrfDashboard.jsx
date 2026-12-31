@@ -122,7 +122,7 @@ export default function PrfDashboard() {
   // Several deliveries per PO: a PO needs an IGI until every item is received.
   const stillDue = p => !p.igi || Number(p.remaining_qty ?? 0) > 0
   const posNeedIgi = useMemo(() => pos.filter(p => p.status === 'received' && stillDue(p)), [pos])
-  const posDone = useMemo(() => pos.filter(p => p.status === 'received' && !stillDue(p)), [pos])
+  const posDone = useMemo(() => pos.filter(p => ['received', 'completed'].includes(p.status) && !stillDue(p)), [pos])
 
   const approvedSuppliers = useMemo(() => suppliers.filter(s => s.status === 'approved' || s.approved_at).length, [suppliers])
   const activeOrders = useMemo(() => pos.filter(p => ['draft', 'issued', 'received'].includes(p.status) && stillDue(p)).length, [pos])

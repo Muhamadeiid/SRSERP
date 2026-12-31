@@ -29,15 +29,44 @@ const APPROVAL_STYLES = {
   draft: 'text-neutral-400', approved: 'text-green-700', rejected: 'text-red-600',
 }
 
+// Same idea as the PRF list: Pending until the last approval, Approved until the
+// requester accepted everything, then Completed (it has its IGI).
+const isCancelled = po => po.status === 'cancelled'
+const isPending   = po => !isCancelled(po) && po.approval_status !== 'approved'
+const isCompleted = po => po.status === 'completed' && !isPending(po)
+const isApproved  = po => !isCancelled(po) && !isPending(po) && !isCompleted(po)
+
 const TABS = [
-  ['all',       'All',         po => po.status !== 'cancelled'],
-  ['approval',  'In approval', po => po.status !== 'cancelled' && inApproval(po)],
-  ['draft',     'Draft',       po => po.status === 'draft' && !inApproval(po)],
-  ['issued',    'Issued',      po => po.status === 'issued'],
-  ['received',  'Received',    po => po.status === 'received'],
-  ['completed', 'Completed',   po => po.status === 'completed'],
-  ['cancelled', 'Cancelled',   po => po.status === 'cancelled'],
+  ['all',       'All',       po => !isCancelled(po)],
+  ['pending',   'Pending',   isPending],
+  ['approved',  'Approved',  isApproved],
+  ['completed', 'Completed', isCompleted],
+  ['cancelled', 'Cancelled', isCancelled],
 ]
+const STAGES = [
+  ['all',                 'All stages'],
+  ['draft',               'Not submitted'],
+  ['pending_procurement', 'Procurement'],
+  ['pending_logistics',   'Logistics Manager'],
+  ['pending_depot',       'Depot Manager'],
+  ['rejected',            'Rejected'],
+]
+const atStage = stage => po => stage === 'all' || (po.approval_status || 'draft') === stage
+
+const igisOf = po => po.igis?.length ? po.igis : (po.igi ? [po.igi] : [])
+
+/** What happens next, for the "Next step" column. */
+const nextStep = po => {
+  if (isCancelled(po)) return '—'
+  if (inApproval(po)) return `Waiting: ${APPROVAL_LABELS[po.approval_status] || po.approval_status}`
+  if (isPending(po)) return APPROVAL_LABELS[po.approval_status] || 'Not submitted'
+  if (isCompleted(po)) return 'Received and accepted'
+  if (po.awaiting_requester) return 'Waiting: requester to accept'
+  if (igisOf(po).some(g => g.status !== 'rejected')) return Number(po.remaining_qty) > 0 ? 'Partly received' : 'Waiting: requester to accept'
+  if (po.status === 'received') return 'Create the IGI'
+  return po.dispatched_at ? 'Waiting for delivery' : 'Send to vendor'
+}
+const stepStyle = po => nextStep(po).startsWith('Waiting: ') ? 'text-amber-700' : isPending(po) ? (APPROVAL_STYLES[po.approval_status] || 'text-neutral-400') : isCompleted(po) ? 'text-green-700' : 'text-neutral-600'
 
 export default function PoMasterList() {
   const navigate = useNavigate()
@@ -45,6 +74,7 @@ export default function PoMasterList() {
   const [loading, setLoading] = useState(true)
   const [err, setErr]         = useState('')
   const [tab, setTab]         = useState('all')
+  const [stage, setStage]     = useState('all')
   const [search, setSearch]   = useState('')
   const [downloading, setDownloading] = useState(null)
 
@@ -58,22 +88,23 @@ export default function PoMasterList() {
 
   const matches = useCallback(po => {
     const q = search.trim().toLowerCase()
-    return !q || [po.po_number, cleanPrfNumber(po.prf?.prf_number), supplierOf(po), po.prf?.requester?.name, po.igi?.igi_number]
+    return !q || [po.po_number, cleanPrfNumber(po.prf?.prf_number), supplierOf(po), po.prf?.requester?.name, ...igisOf(po).map(g => g.igi_number)]
       .some(v => String(v || '').toLowerCase().includes(q))
   }, [search])
 
   const counts = useMemo(() => Object.fromEntries(TABS.map(([k, , f]) => [k, pos.filter(p => f(p) && matches(p)).length])), [pos, matches])
   const rows = useMemo(() => {
     const f = TABS.find(t => t[0] === tab)[2]
-    return pos.filter(p => f(p) && matches(p)).sort((a, b) => trackingKey(a.po_number).localeCompare(trackingKey(b.po_number)))
-  }, [pos, tab, matches])
+    return pos.filter(p => f(p) && (tab !== 'pending' || atStage(stage)(p)) && matches(p)).sort((a, b) => trackingKey(a.po_number).localeCompare(trackingKey(b.po_number)))
+  }, [pos, tab, stage, matches])
+  const stageCount = key => pos.filter(p => isPending(p) && atStage(key)(p) && matches(p)).length
 
   const live = pos.filter(p => p.status !== 'cancelled')
   const kpis = [
     { key: 'all',      label: 'POs', value: live.length,                                   icon: Layers,       tone: 'text-secondary-700 bg-secondary/10' },
-    { key: 'approval', label: 'In approval',     value: live.filter(inApproval).length,                icon: Hourglass,    tone: 'text-amber-700 bg-amber-100' },
-    { key: 'issued',   label: 'Issued',          value: live.filter(p => p.status === 'issued').length, icon: CheckCircle2, tone: 'text-blue-700 bg-blue-100' },
-    { key: 'received', label: 'Received',        value: live.filter(p => p.status === 'received').length, icon: PackageCheck, tone: 'text-green-700 bg-green-100' },
+    { key: 'pending',   label: 'Pending',   value: live.filter(isPending).length,   icon: Hourglass,    tone: 'text-amber-700 bg-amber-100' },
+    { key: 'approved',  label: 'Approved',  value: live.filter(isApproved).length,  icon: CheckCircle2, tone: 'text-blue-700 bg-blue-100' },
+    { key: 'completed', label: 'Completed', value: live.filter(isCompleted).length, icon: PackageCheck, tone: 'text-green-700 bg-green-100' },
     { key: 'value',    label: 'Total value (EGP)', value: Math.round(live.reduce((s, p) => s + poTotal(p), 0)).toLocaleString('en-EG'), icon: ShoppingCart, tone: 'text-violet-700 bg-violet-100' },
   ]
 
@@ -90,14 +121,14 @@ export default function PoMasterList() {
       { header: 'Items', key: 'items', width: 8 },
       { header: 'Total (EGP)', key: 'total', width: 16, numFmt: '#,##0.00' },
       { header: 'Status', key: 'status', width: 12 },
-      { header: 'Approval', key: 'approval', width: 16 },
+      { header: 'Next step', key: 'step', width: 30 },
       { header: 'IGI', key: 'igi', width: 22 },
     ],
     rows: rows.map((p, i) => ({
       idx: i + 1, po: poNumber(p), prf: cleanPrfNumber(p.prf?.prf_number) || '—', supplier: supplierOf(p),
       requester: p.prf?.requester?.name || '—', date: fmtShort(p.date), items: p.items?.length ?? 0,
       total: Number(poTotal(p).toFixed(2)), status: PO_STATUS_LABELS[p.status] || p.status,
-      approval: APPROVAL_LABELS[p.approval_status] || p.approval_status || '—', igi: p.igi?.igi_number || '—',
+      step: nextStep(p), igi: igisOf(p).map(g => g.igi_number).join(', ') || '—',
     })),
   })
 
@@ -178,6 +209,17 @@ export default function PoMasterList() {
             )}
           </div>
           <span className="text-xs text-neutral-400"><span className="font-bold tabular-nums text-secondary-700">{rows.length}</span> record{rows.length !== 1 ? 's' : ''}</span>
+          {tab === 'pending' && (
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Waiting on</span>
+              {STAGES.map(([key, label]) => (
+                <button key={key} type="button" onClick={() => setStage(key)} aria-pressed={stage === key}
+                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition ${stage === key ? 'border-primary bg-primary/10 text-primary' : 'border-neutral-200 text-neutral-500 hover:border-neutral-300 hover:text-secondary-700'}`}>
+                  {label} <span className="tabular-nums text-neutral-400">{stageCount(key)}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {loading ? (
@@ -191,7 +233,7 @@ export default function PoMasterList() {
             <table className="w-full min-w-[1100px] text-xs">
               <thead>
                 <tr className="border-b border-neutral-100 bg-neutral-50/70">
-                  {[['#', 'w-12 text-center'], ['PO Number', ''], ['PRF', ''], ['Supplier', ''], ['Date', ''], ['Items', 'text-center'], ['Total (EGP)', 'text-right'], ['Status', ''], ['Approval', ''], ['IGI', ''], ['PO form', 'text-center'], ['', 'w-8']].map(([h, cls]) => (
+                  {[['#', 'w-12 text-center'], ['PO Number', ''], ['PRF', ''], ['Supplier', ''], ['Date', ''], ['Items', 'text-center'], ['Total (EGP)', 'text-right'], ['Status', ''], ['Next step', ''], ['IGI', ''], ['PO form', 'text-center'], ['', 'w-8']].map(([h, cls]) => (
                     <th key={h || 'go'} className={`px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-neutral-400 ${cls}`}>{h}</th>
                   ))}
                 </tr>
@@ -218,14 +260,14 @@ export default function PoMasterList() {
                     <td className="px-4 py-3">
                       <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-[10px] font-bold ${PO_STATUS_STYLES[p.status] || ''}`}>{PO_STATUS_LABELS[p.status] || p.status}</span>
                     </td>
-                    <td className={`whitespace-nowrap px-4 py-3 text-[11px] font-semibold ${inApproval(p) ? 'text-amber-700' : APPROVAL_STYLES[p.approval_status] || 'text-neutral-500'}`}>
-                      {inApproval(p) ? `Waiting: ${APPROVAL_LABELS[p.approval_status] || p.approval_status}` : APPROVAL_LABELS[p.approval_status] || '—'}
+                    <td className={`whitespace-nowrap px-4 py-3 text-[11px] font-semibold ${stepStyle(p)}`}>
+                      {nextStep(p)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
-                      {p.igi ? (
-                        <button type="button" onClick={e => { e.stopPropagation(); navigate(`/procurement/igi/${p.igi.id}`) }}
-                          className="font-mono font-semibold text-neutral-600 hover:text-primary hover:underline">{p.igi.igi_number}</button>
-                      ) : <span className="text-neutral-300">—</span>}
+                      {igisOf(p).length ? igisOf(p).map(g => (
+                        <button key={g.id} type="button" onClick={e => { e.stopPropagation(); navigate(`/procurement/igi/${g.id}`) }}
+                          className="block font-mono font-semibold text-neutral-600 hover:text-primary hover:underline">{g.igi_number}</button>
+                      )) : <span className="text-neutral-300">—</span>}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <button type="button" onClick={e => downloadForm(e, p)} disabled={downloading === p.id} title="Download the PO form (Excel)"

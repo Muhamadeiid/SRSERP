@@ -6,6 +6,7 @@ use App\Models\IgiItem;
 use App\Models\Notification;
 use App\Models\Prf;
 use App\Models\PrfActivity;
+use App\Models\PurchaseOrder;
 
 /**
  * The status of an approved PRF follows its POs and IGIs (decided 2026-12-27):
@@ -14,8 +15,8 @@ use App\Models\PrfActivity;
  *  - Completed: every PRF item is on a PO.
  *  - Closed:    every item of those POs is received in approved IGIs.
  *
- * Each PO the same way: a received PO turns Completed once all its items are
- * received in approved IGIs.
+ * A received PO turns Completed once the requester accepted everything on it
+ * and it has its IGI (2026-12-31); the IGI's own approvals can still be running.
  *
  * It moves both ways by itself: cancelling a PO or rejecting an IGI takes the
  * PRF back a step. A PRF that somebody marked Completed or Closed by hand can
@@ -46,9 +47,7 @@ class PrfProgress
 
         $ordered = $receivedTotal = 0.0;
         $allReceived = $poItems->isNotEmpty();
-        $poDone = [];
         foreach ($pos as $po) {
-            $poDone[$po->id] = $po->items->isNotEmpty();
             foreach ($po->items as $item) {
                 $qty = (float) $item->qty;
                 $got = (float) ($received[$item->id] ?? 0);
@@ -56,7 +55,6 @@ class PrfProgress
                 $receivedTotal += min($qty, $got);
                 if ($got + 0.0001 < $qty) {
                     $allReceived = false;
-                    $poDone[$po->id] = false;
                 }
             }
         }
@@ -69,7 +67,6 @@ class PrfProgress
             'received_qty' => round($receivedTotal, 3),
             'all_on_po' => $itemIds->isNotEmpty() && $covered >= $itemIds->count(),
             'all_received' => $allReceived,
-            'po_done' => $poDone,
         ];
     }
 
@@ -85,7 +82,8 @@ class PrfProgress
         }
 
         $s = self::summary($prf);
-        self::syncPurchaseOrders($s['po_done']);
+        $prf->purchaseOrders()->whereIn('status', ['received', 'completed'])->get()
+            ->each(fn ($po) => self::syncPurchaseOrder($po));
         $to = self::target($prf, $s);
         $from = $prf->status;
         if ($to === $from) {
@@ -152,16 +150,31 @@ class PrfProgress
     }
 
     /**
-     * A received PO turns Completed once all its items are in approved IGIs,
-     * and goes back to Received if that stops being true.
+     * A received PO turns Completed once the requester accepted all its
+     * quantities, and goes back to Received if an IGI is rejected later.
+     * Accepted: the IGI came from a delivery the requester accepted, or the
+     * requester approved it (IGIs made before the delivery batches).
      */
-    private static function syncPurchaseOrders(array $poDone): void
+    public static function syncPurchaseOrder(PurchaseOrder $po): void
     {
-        foreach ($poDone as $poId => $done) {
-            \App\Models\PurchaseOrder::whereKey($poId)
-                ->where('status', $done ? 'received' : 'completed')
-                ->update(['status' => $done ? 'completed' : 'received']);
-        }
+        $fromDelivery = collect($po->delivery_batches ?? [])->pluck('igi_id')->filter()->all();
+        $accepted = IgiItem::query()
+            ->join('incoming_goods_inspections as g', 'g.id', '=', 'igi_items.igi_id')
+            ->where('g.po_id', $po->id)
+            ->where('g.status', '!=', 'rejected')
+            ->where(fn ($q) => $q->whereNotIn('g.approval_status', ['draft', 'pending_requester', 'rejected'])
+                ->orWhereIn('g.id', $fromDelivery))
+            ->groupBy('igi_items.po_item_id')
+            ->selectRaw('igi_items.po_item_id, SUM(COALESCE(igi_items.qty_received, 0)) as qty')
+            ->pluck('qty', 'po_item_id');
+
+        $items = $po->items()->get(['id', 'qty']);
+        $done = $items->isNotEmpty()
+            && $items->every(fn ($item) => (float) ($accepted[$item->id] ?? 0) + 0.0001 >= (float) $item->qty);
+
+        PurchaseOrder::whereKey($po->id)
+            ->where('status', $done ? 'received' : 'completed')
+            ->update(['status' => $done ? 'completed' : 'received']);
     }
 
     private static function reason(string $to): string

@@ -93,6 +93,10 @@ class PurchaseOrderController extends Controller
 
         $pos = $query->get();
         $this->attachReceived($pos);
+        if ($request->boolean('list')) {
+            $pos->each(fn ($po) => $po->setAttribute('awaiting_requester',
+                collect($po->delivery_batches ?? [])->contains('status', 'pending')));
+        }
 
         return response()->json(['success' => true, 'data' => $pos]);
     }
@@ -168,6 +172,7 @@ class PurchaseOrderController extends Controller
             $lines = array_map(fn ($line) => $line + ['description' => $po->items->find($line['id'])->item_description], $data['items']);
             $batches[] = ['id' => $batchId, 'status' => 'pending', 'items' => $lines, 'created_at' => now()->toISOString(), 'created_by' => auth()->id()];
             $po->delivery_batches = $batches;
+            $po->offsetUnset('remaining_qty'); // worked out by attachReceived(), not a column
             $po->save();
             Notification::notifyUser($po->prf->requested_by, 'po_delivery', 'Delivery awaiting acceptance',
                 "Review delivery for {$po->po_number}.", ['path' => "/purchase-order/{$po->id}"], true);
@@ -213,8 +218,11 @@ class PurchaseOrderController extends Controller
             $batch['reviewed_at'] = now()->toISOString();
             $batches[$index] = $batch;
             $po->delivery_batches = $batches;
+            $po->offsetUnset('remaining_qty'); // worked out by attachReceived(), not a column
             if ($igi) $po->status = 'received';
             $po->save();
+            // Everything accepted: the PO is Completed.
+            PrfProgress::syncPurchaseOrder($po);
             Notification::notifyRole('procurement', 'po_delivery_reviewed', 'Delivery reviewed',
                 "{$po->po_number}: review accepted items and follow up on any rejected items.",
                 ['path' => "/purchase-order/{$po->id}"], true);

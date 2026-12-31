@@ -547,7 +547,7 @@ class ProcurementRegistryController extends Controller
             return response()->json(['message'=>'Only the requester or Procurement can create the rejected goods form'], 403);
         }
         $next = ((int) ProcurementRejectedGood::max('id')) + 1;
-        return DB::transaction(function () use ($data, $next) {
+        return DB::transaction(function () use ($data, $next, $igi) {
             $row = ProcurementRejectedGood::create($data + [
                 'rejection_number'=>'RGF-EG1-'.now()->format('Y').'-'.str_pad((string)$next,4,'0',STR_PAD_LEFT),
                 'rejecting_date'=>$data['rejecting_date'] ?? now()->toDateString(), 'requester_id'=>auth()->id(),
@@ -556,6 +556,8 @@ class ProcurementRegistryController extends Controller
                 'status' => 'rejected',
                 'approval_status' => 'rejected',
             ]);
+            // Rejected goods are due again, so their PO is not Completed any more.
+            if ($igi->po) \App\Services\PrfProgress::syncPurchaseOrder($igi->po);
             return response()->json(['success'=>true,'data'=>$row],201);
         });
     }
