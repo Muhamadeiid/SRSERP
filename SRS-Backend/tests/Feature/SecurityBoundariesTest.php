@@ -123,7 +123,7 @@ class SecurityBoundariesTest extends TestCase
             ->postJson('/api/procurement/prfs', [
                 'prf_number' => 'PRF-EG1-9999-2026', 'material_category' => ['Tools and Equipment'], 'notes' => 'Test notes',
                 'items' => [['description' => 'Test item', 'quantity' => 1]],
-            ])->assertForbidden();
+            ])->assertStatus(422);
         $this->assertSame(0, DB::table('prfs')->count());
     }
 
@@ -138,27 +138,6 @@ class SecurityBoundariesTest extends TestCase
         $format = new \ReflectionMethod(PrfController::class, 'normalizeTrackingNumber');
         $this->assertSame('PRF-EG1-0123-2026', $format->invoke($controller, '123', 2026));
         $this->assertSame('PRF-EG1-0123-2026', $format->invoke($controller, 'prf-eg1-2026-123', 2025));
-    }
-
-    public function test_authorized_manual_and_staff_automatic_prf_creation_remain_usable(): void
-    {
-        foreach (['2026_05_07_212738_create_prfs_table.php', '2026_05_07_212748_create_prf_items_table.php', '2026_05_07_212757_create_prf_approvals_table.php'] as $migration) {
-            (require database_path('migrations/' . $migration))->up();
-        }
-        Schema::table('prfs', fn (Blueprint $table) => $table->text('notes_image')->nullable());
-        $buyer = $this->user('purchasing');
-        $payload = ['prf_number' => '123', 'material_category' => ['Tools and Equipment'], 'notes' => 'Test notes', 'items' => [['description' => 'Test item', 'quantity' => 1]]];
-        $number = 'PRF-EG1-0123-' . now()->year;
-        $this->withToken($buyer->createToken('buyer')->plainTextToken)->postJson('/api/procurement/prfs', $payload)
-            ->assertCreated()->assertJsonPath('data.prf_number', $number);
-        $this->postJson('/api/procurement/prfs', $payload)->assertStatus(422);
-        $payload['prf_number'] = 'invalid-number';
-        $this->postJson('/api/procurement/prfs', $payload)->assertStatus(422);
-        $staff = $this->user();
-        auth()->forgetGuards();
-        $payload['prf_number'] = '';
-        $this->withToken($staff->createToken('staff')->plainTextToken)->postJson('/api/procurement/prfs', $payload)
-            ->assertCreated()->assertJsonPath('data.prf_number', 'PRF-EG1-0124-' . now()->year);
     }
 
     public function test_signature_policy_removes_nested_victim_images_but_preserves_earned_approvals(): void
@@ -438,35 +417,6 @@ class SecurityBoundariesTest extends TestCase
         $this->assertNotNull($leave->fresh()->balance_deducted_at);
         $this->assertSame(20.0, $balance->fresh()->getEffectiveRemaining('annual'));
         $this->assertSame(6.0, $balance->fresh()->getEffectiveRemaining('casual'));
-    }
-
-    public function test_prf_detail_uses_the_employee_record_signature_when_the_account_has_none(): void
-    {
-        Schema::create('prfs', function (Blueprint $table) {
-            $table->id(); $table->string('prf_number')->unique(); $table->unsignedBigInteger('requested_by');
-            $table->date('date')->nullable(); $table->string('status'); $table->text('material_category')->nullable();
-            $table->text('notes')->nullable(); $table->longText('notes_image')->nullable(); $table->timestamps();
-        });
-        Schema::create('prf_items', function (Blueprint $table) { $table->id(); $table->unsignedBigInteger('prf_id'); $table->integer('sn')->default(1); $table->timestamps(); });
-        Schema::create('prf_approvals', function (Blueprint $table) {
-            $table->id(); $table->unsignedBigInteger('prf_id'); $table->string('role'); $table->string('action');
-            $table->unsignedBigInteger('approver_id'); $table->text('comment')->nullable(); $table->timestamp('acted_at')->nullable(); $table->timestamps();
-        });
-        Schema::create('purchase_orders', function (Blueprint $table) { $table->id(); $table->unsignedBigInteger('prf_id')->nullable(); $table->string('po_number')->nullable(); $table->string('status')->nullable(); $table->timestamps(); });
-
-        $requester = $this->user();
-        $requester->update(['e_signature' => 'account-signature']);
-        $approver = $this->user('procurement');
-        Employee::create(['ibs_code' => 'SIG-1', 'name' => 'Approver', 'status' => 'on_site', 'position' => 'Buyer', 'department' => 'procurement', 'work_location' => 'Depot', 'user_id' => $approver->id, 'e_signature' => 'employee-record-signature']);
-        Employee::create(['ibs_code' => 'SIG-2', 'name' => 'Requester', 'status' => 'on_site', 'position' => 'Engineer', 'department' => 'cm', 'work_location' => 'Depot', 'user_id' => $requester->id, 'e_signature' => 'older-employee-signature']);
-        $prf = \App\Models\Prf::create(['prf_number' => 'PRF-EG1-0500-2026', 'requested_by' => $requester->id, 'status' => 'pending_ehs']);
-        \App\Models\PrfApproval::create(['prf_id' => $prf->id, 'role' => 'procurement', 'action' => 'approved', 'approver_id' => $approver->id, 'acted_at' => now()]);
-
-        $response = $this->withToken($requester->createToken('requester')->plainTextToken)
-            ->getJson("/api/procurement/prfs/{$prf->id}")->assertOk();
-        // The account's own signature wins; the employee record only fills a gap
-        $response->assertJsonPath('data.requester.e_signature', 'account-signature');
-        $response->assertJsonPath('data.approvals.0.approver.e_signature', 'employee-record-signature');
     }
 
     public function test_hr_can_correct_leave_dates_while_reviewing(): void

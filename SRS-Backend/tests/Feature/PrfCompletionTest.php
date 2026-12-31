@@ -280,8 +280,11 @@ class PrfCompletionTest extends TestCase
         $this->putJson("/api/procurement/pos/{$po['id']}", ['comments' => 'Depot note'])->assertOk();
         $this->putJson("/api/procurement/pos/{$po['id']}", ['status' => 'cancelled'])->assertForbidden();
 
-        // Approved again, it keeps its delivery status.
-        $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertOk();
+        // Approved again by the three stages, it keeps its delivery status.
+        foreach ([$procurement, $logistics, $depot] as $approver) {
+            Sanctum::actingAs($approver);
+            $this->postJson("/api/procurement/pos/{$po['id']}/decision", ['action' => 'approve'])->assertOk();
+        }
         $fresh = PurchaseOrder::find($po['id']);
         $this->assertSame('approved', $fresh->approval_status);
         $this->assertSame('received', $fresh->status);

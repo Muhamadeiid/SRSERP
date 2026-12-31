@@ -191,7 +191,8 @@ class CalendarEventController extends Controller
         $data = $request->validate([
             'status' => ['sometimes', Rule::in(['todo', 'in_progress', 'done'])],
             'checklist' => ['sometimes', 'nullable', 'array', 'max:30'],
-            'checklist.*.text' => ['required_with:checklist', 'string', 'max:255'],
+            // An empty line is dropped by normalizeChecklist(), not an error.
+            'checklist.*.text' => ['nullable', 'string', 'max:255'],
             'checklist.*.done' => ['sometimes', 'boolean'],
         ]);
 
@@ -574,7 +575,8 @@ class CalendarEventController extends Controller
             'priority' => ['sometimes', Rule::in(['low', 'normal', 'high', 'urgent'])],
             'reminder_minutes' => ['nullable', 'integer', Rule::in([0, 5, 10, 15, 30, 60, 120, 1440])],
             'checklist' => ['sometimes', 'nullable', 'array', 'max:30'],
-            'checklist.*.text' => ['required_with:checklist', 'string', 'max:255'],
+            // An empty line is dropped by normalizeChecklist(), not an error.
+            'checklist.*.text' => ['nullable', 'string', 'max:255'],
             'checklist.*.done' => ['sometimes', 'boolean'],
             'title' => [$required, 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:10000'],

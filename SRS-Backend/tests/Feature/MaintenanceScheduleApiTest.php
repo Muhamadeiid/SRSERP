@@ -69,7 +69,9 @@ class MaintenanceScheduleApiTest extends TestCase
         }
         MaintenanceSchedule::insert([
             ['schedule_date' => '2026-09-18', 'train_id' => '01', 'code' => 'A'],
-            ['schedule_date' => '2026-08-24', 'train_id' => '08', 'code' => 'B3'],
+            // The B/G stage comes from the saved visits only, about three months later.
+            ['schedule_date' => '2026-07-03', 'train_id' => '01', 'code' => 'B1'],
+            ['schedule_date' => '2026-07-08', 'train_id' => '08', 'code' => 'B3'],
             ['schedule_date' => '2026-09-22', 'train_id' => '08', 'code' => 'A'],
             ['schedule_date' => '2026-09-24', 'train_id' => '11', 'code' => 'A'],
         ]);
@@ -100,7 +102,8 @@ class MaintenanceScheduleApiTest extends TestCase
             $cCount = collect($entries)->filter(fn ($code) => $code === 'C')->count();
             $this->assertLessThanOrEqual(2, $routineCount, "More than two K6/K5 visits were planned on {$date}.");
             $this->assertLessThanOrEqual(1, $cCount, "More than one C visit was planned on {$date}.");
-            $nonOverhaul = collect($entries)->reject(fn ($code) => str_starts_with($code, '9Y'));
+            // B/G is alone on K5/K6; the monthly C is on K19 and may share the day.
+            $nonOverhaul = collect($entries)->reject(fn ($code) => $code === 'C' || str_starts_with($code, '9Y'));
             if ($nonOverhaul->contains(fn ($code) => $code === 'G' || str_starts_with($code, 'B'))) {
                 $this->assertCount(1, $nonOverhaul, "A B/G day was not exclusive on {$date}.");
             }
@@ -149,6 +152,7 @@ class MaintenanceScheduleApiTest extends TestCase
 
     public function test_train_keeps_its_natural_maintenance_cycle_before_entering_nine_year_overhaul(): void
     {
+        MaintenanceSchedule::create(['schedule_date' => '2026-07-08', 'train_id' => '08', 'code' => 'B3']);
         MaintenanceSchedule::create(['schedule_date' => '2026-09-22', 'train_id' => '08', 'code' => 'A']);
         foreach (CarbonPeriod::create('2026-09-19', '2026-09-30') as $date) {
             MaintenanceSchedule::create(['schedule_date' => $date, 'train_id' => '16', 'code' => '9Y']);
@@ -163,7 +167,8 @@ class MaintenanceScheduleApiTest extends TestCase
         $overhaulDates = $trainEight->where('code', '9Y')->pluck('date')->values();
 
         $this->assertNotEmpty($maintenanceDates);
-        $this->assertCount(2, $trainEight->where('code', 'G'));
+        // 9Y restarts the B/G cycle, so a train about to enter it gets A, not its due G.
+        $this->assertCount(0, $trainEight->where('code', 'G'));
         $this->assertTrue($maintenanceDates->every(fn ($date) => Carbon::parse($date)->lt(Carbon::parse($overhaulDates->first()))));
     }
 
@@ -237,7 +242,7 @@ class MaintenanceScheduleApiTest extends TestCase
             'email' => "schedule-{$token}@example.test",
             'password' => bcrypt('test-only'),
             'role' => $role,
-            'department' => $role === 'manager' ? 'pm' : null,
+            'department' => $role === 'manager' ? 'pm' : 'other',
             'is_active' => true,
         ]);
     }

@@ -6,26 +6,28 @@ use App\Models\Employee;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
 class HrLeaveClassificationTest extends TestCase
 {
-    use RefreshDatabase;
+    use DatabaseTransactions;
 
     public function test_hr_can_change_leave_classification_while_approving(): void
     {
         $hr = User::create([
+            'is_active' => true,
             'name' => 'HR Officer',
             'email' => 'hr-classification@srs.test',
             'password' => bcrypt('test-only'),
             'role' => 'hr',
+            'department' => 'hr',
         ]);
         $employee = Employee::create([
             'name' => 'Test Employee',
             'position' => 'Technician',
             'department' => 'CM',
-            'status' => 'On Site',
+            'status' => 'on_site', 'work_location' => 'Depot',
         ]);
         LeaveBalance::create([
             'employee_id' => $employee->id,
@@ -47,7 +49,7 @@ class HrLeaveClassificationTest extends TestCase
             'status' => 'manager_approved',
         ]);
 
-        $this->actingAs($hr)
+        $this->actingAs($hr, 'sanctum')
             ->postJson("/api/leave-requests/{$leave->id}/hr-approve", [
                 'leave_type' => 'early',
                 'paid' => false,
@@ -72,10 +74,12 @@ class HrLeaveClassificationTest extends TestCase
     public function test_hr_can_set_tracking_number_at_hr_approval_stage_for_leave_and_overtime(): void
     {
         $hr = User::create([
+            'is_active' => true,
             'name' => 'Tracking HR Officer',
             'email' => 'hr-tracking@srs.test',
             'password' => bcrypt('test-only'),
             'role' => 'hr',
+            'department' => 'hr',
         ]);
 
         $leave = LeaveRequest::create([
@@ -98,12 +102,12 @@ class HrLeaveClassificationTest extends TestCase
             'status' => 'manager_approved',
         ]);
 
-        $this->actingAs($hr)
+        $this->actingAs($hr, 'sanctum')
             ->putJson("/api/leave-requests/{$leave->id}/tracking-no", ['tracking_no' => 'LRF-EG1-014'])
             ->assertOk()
             ->assertJsonPath('data.tracking_no', 'LRF-EG1-014');
 
-        $this->actingAs($hr)
+        $this->actingAs($hr, 'sanctum')
             ->putJson("/api/leave-requests/{$overtime->id}/tracking-no", ['tracking_no' => 'OTR-GZ-007'])
             ->assertOk()
             ->assertJsonPath('data.tracking_no', 'OTR-GZ-007');
@@ -117,12 +121,15 @@ class HrLeaveClassificationTest extends TestCase
     public function test_manual_tracking_number_controls_the_next_approved_request_number(): void
     {
         $hr = User::create([
+            'is_active' => true,
             'name' => 'Tracking HR Officer',
             'email' => 'hr-sequence@srs.test',
             'password' => bcrypt('test-only'),
             'role' => 'hr',
+            'department' => 'hr',
         ]);
         $admin = User::create([
+            'is_active' => true,
             'name' => 'Depot Admin',
             'email' => 'depot-sequence@srs.test',
             'password' => bcrypt('test-only'),
@@ -132,7 +139,7 @@ class HrLeaveClassificationTest extends TestCase
             'name' => 'Sequence Employee',
             'position' => 'Technician',
             'department' => 'CM',
-            'status' => 'On Site',
+            'status' => 'on_site', 'work_location' => 'Depot',
         ]);
         LeaveBalance::create([
             'employee_id' => $employee->id,
@@ -153,7 +160,7 @@ class HrLeaveClassificationTest extends TestCase
             'status' => 'approved',
         ]);
 
-        $this->actingAs($hr)
+        $this->actingAs($hr, 'sanctum')
             ->putJson("/api/leave-requests/{$manual->id}/tracking-no", ['tracking_no' => ' lrf-eg1-014 '])
             ->assertOk()
             ->assertJsonPath('data.tracking_no', 'LRF-EG1-014');
@@ -170,7 +177,7 @@ class HrLeaveClassificationTest extends TestCase
             'status' => 'hr_approved',
         ]);
 
-        $this->actingAs($admin)
+        $this->actingAs($admin, 'sanctum')
             ->postJson("/api/leave-requests/{$next->id}/approve")
             ->assertOk()
             ->assertJsonPath('data.tracking_no', 'LRF-EG1-015');
@@ -179,6 +186,7 @@ class HrLeaveClassificationTest extends TestCase
     public function test_tracking_sequence_continues_beyond_three_digits(): void
     {
         $admin = User::create([
+            'is_active' => true,
             'name' => 'Four Digit Sequence Admin',
             'email' => 'four-digit-sequence-admin@srs.test',
             'password' => bcrypt('test-only'),
@@ -188,7 +196,7 @@ class HrLeaveClassificationTest extends TestCase
             'name' => 'Four Digit Sequence Employee',
             'position' => 'Technician',
             'department' => 'CM',
-            'status' => 'On Site',
+            'status' => 'on_site', 'work_location' => 'Depot',
         ]);
         LeaveBalance::create([
             'employee_id' => $employee->id,
@@ -227,7 +235,7 @@ class HrLeaveClassificationTest extends TestCase
             'status' => 'hr_approved',
         ]);
 
-        $this->actingAs($admin)
+        $this->actingAs($admin, 'sanctum')
             ->postJson("/api/leave-requests/{$next->id}/approve")
             ->assertOk()
             ->assertJsonPath('data.tracking_no', 'LRF-EG1-1001');
@@ -236,6 +244,7 @@ class HrLeaveClassificationTest extends TestCase
     public function test_overtime_tracking_sequence_continues_beyond_three_digits(): void
     {
         $admin = User::create([
+            'is_active' => true,
             'name' => 'Four Digit Overtime Admin',
             'email' => 'four-digit-overtime-admin@srs.test',
             'password' => bcrypt('test-only'),
@@ -245,7 +254,7 @@ class HrLeaveClassificationTest extends TestCase
             'name' => 'Four Digit Overtime Employee',
             'position' => 'Technician',
             'department' => 'CM',
-            'status' => 'On Site',
+            'status' => 'on_site', 'work_location' => 'Depot',
         ]);
 
         foreach ([999, 1000] as $sequence) {
@@ -273,7 +282,7 @@ class HrLeaveClassificationTest extends TestCase
             'status' => 'hr_approved',
         ]);
 
-        $this->actingAs($admin)
+        $this->actingAs($admin, 'sanctum')
             ->postJson("/api/leave-requests/{$next->id}/approve")
             ->assertOk()
             ->assertJsonPath('data.tracking_no', 'OTR-EG1-1001');
@@ -282,6 +291,7 @@ class HrLeaveClassificationTest extends TestCase
     public function test_tracking_sequence_uses_leave_request_date_instead_of_approval_date(): void
     {
         $admin = User::create([
+            'is_active' => true,
             'name' => 'Date Sequence Admin',
             'email' => 'date-sequence-admin@srs.test',
             'password' => bcrypt('test-only'),
@@ -291,7 +301,7 @@ class HrLeaveClassificationTest extends TestCase
             'name' => 'Date Sequence Employee',
             'position' => 'Technician',
             'department' => 'CM',
-            'status' => 'On Site',
+            'status' => 'on_site', 'work_location' => 'Depot',
         ]);
         LeaveBalance::create([
             'employee_id' => $employee->id,
@@ -326,7 +336,7 @@ class HrLeaveClassificationTest extends TestCase
             'status' => 'hr_approved',
         ]);
 
-        $this->actingAs($admin)
+        $this->actingAs($admin, 'sanctum')
             ->postJson("/api/leave-requests/{$earlier->id}/approve")
             ->assertOk()
             ->assertJsonPath('data.tracking_no', 'LRF-EG1-014');
@@ -337,6 +347,7 @@ class HrLeaveClassificationTest extends TestCase
     public function test_tracking_sequence_uses_overtime_form_date_instead_of_approval_date(): void
     {
         $admin = User::create([
+            'is_active' => true,
             'name' => 'Overtime Date Admin',
             'email' => 'overtime-date-admin@srs.test',
             'password' => bcrypt('test-only'),
@@ -346,7 +357,7 @@ class HrLeaveClassificationTest extends TestCase
             'name' => 'Overtime Date Employee',
             'position' => 'Technician',
             'department' => 'CM',
-            'status' => 'On Site',
+            'status' => 'on_site', 'work_location' => 'Depot',
         ]);
         $later = LeaveRequest::create([
             'tracking_no' => 'OTR-EG1-007',
@@ -370,7 +381,7 @@ class HrLeaveClassificationTest extends TestCase
             'status' => 'hr_approved',
         ]);
 
-        $this->actingAs($admin)
+        $this->actingAs($admin, 'sanctum')
             ->postJson("/api/leave-requests/{$earlier->id}/approve")
             ->assertOk()
             ->assertJsonPath('data.tracking_no', 'OTR-EG1-007');

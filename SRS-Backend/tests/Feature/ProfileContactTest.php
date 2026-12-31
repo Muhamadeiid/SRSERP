@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -13,12 +14,12 @@ class ProfileContactTest extends TestCase
 
     public function test_user_can_update_only_their_own_business_contact_details(): void
     {
-        $user = User::factory()->create([
+        $user = $this->user([
             'role' => 'staff',
             'department' => 'operations',
             'is_active' => true,
         ]);
-        $otherUser = User::factory()->create([
+        $otherUser = $this->user([
             'role' => 'staff',
             'department' => 'operations',
             'is_active' => true,
@@ -53,7 +54,7 @@ class ProfileContactTest extends TestCase
 
     public function test_profile_contact_rejects_invalid_company_email(): void
     {
-        $user = User::factory()->create([
+        $user = $this->user([
             'role' => 'staff',
             'department' => 'operations',
             'is_active' => true,
@@ -63,5 +64,16 @@ class ProfileContactTest extends TestCase
         $this->putJson('/api/auth/profile/contact', [
             'company_email' => 'not-an-email',
         ])->assertUnprocessable()->assertJsonValidationErrors('company_email');
+    }
+
+    private function user(array $values): User
+    {
+        $token = Str::lower(Str::random(10));
+
+        return User::create($values + [
+            'name' => 'Contact '.$token,
+            'email' => "contact-{$token}@example.test",
+            'password' => bcrypt('test-only'),
+        ]);
     }
 }

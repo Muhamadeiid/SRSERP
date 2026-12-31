@@ -8,12 +8,12 @@ use Tests\TestCase;
 class ExampleTest extends TestCase
 {
     /**
-     * A basic test example.
+     * The API answers, and only to signed-in users.
      */
-    public function test_the_application_returns_a_successful_response(): void
+    public function test_the_api_answers_and_asks_for_sign_in(): void
     {
-        $response = $this->get('/');
+        $response = $this->getJson('/api/settings');
 
-        $response->assertStatus(200);
+        $response->assertUnauthorized();
     }
 }

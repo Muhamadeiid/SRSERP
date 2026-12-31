@@ -307,7 +307,8 @@ class PrfApprovalWorkflowTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('data.requested_by', $procurement->id)
             ->assertJsonPath('data.status', 'pending_material')
-            ->assertJsonPath('data.prf_number', 'PRF-EG1-0001-2096');
+            // The number comes with the Depot Manager's approval.
+            ->assertJsonPath('data.prf_number', null);
     }
 
     public function test_material_controller_can_edit_items_and_the_editor_is_audited(): void
@@ -335,13 +336,13 @@ class PrfApprovalWorkflowTest extends TestCase
                 ['description' => 'Bearing', 'quantity' => 6, 'unit' => 'pcs'],
             ],
         ])->assertOk()
-            ->assertJsonPath('data.items.0.quantity', '6.00')
+            ->assertJsonPath('data.items.0.quantity', 6)
             ->assertJsonPath('data.activities.0.actor.name', $materialController->name);
 
         $activity = PrfActivity::where('prf_id', $prfId)->firstOrFail();
         $this->assertSame($materialController->id, $activity->actor_id);
         $this->assertSame('Seal', $activity->changes['removed_items'][0]['description']);
-        $this->assertSame(6.0, $activity->changes['quantity_changes'][0]['to']);
+        $this->assertEquals(6, $activity->changes['quantity_changes'][0]['to']);
     }
 
     public function test_procurement_and_depot_manager_can_edit_during_their_stages(): void
@@ -434,7 +435,7 @@ class PrfApprovalWorkflowTest extends TestCase
             'items' => [['id' => $item->id, 'ehs_requirements' => 'SDS']],
         ])->assertOk()
             ->assertJsonPath('data.items.0.description', 'Safety item')
-            ->assertJsonPath('data.items.0.quantity', '3.00')
+            ->assertJsonPath('data.items.0.quantity', 3)
             ->assertJsonPath('data.items.0.ehs_requirements', 'SDS')
             ->assertJsonPath('data.activities.0.actor.name', $ehs->name);
     }

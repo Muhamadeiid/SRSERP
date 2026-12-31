@@ -52,7 +52,7 @@ class ApprovalNotificationPolicyTest extends TestCase
         $this->assertSame(0, $this->unreadFor($hr, $id));
         $this->assertSame(1, $this->unreadFor($depot, $id));
         $this->assertSame(0, $this->countFor($employeeUser, $id));
-        $this->assertSame(0, $this->countFor($admin, $id));
+        $this->assertSame(1, $this->unreadFor($admin, $id)); // Admin holds the final approval permission too.
 
         Sanctum::actingAs($depot);
         $this->postJson("/api/leave-requests/{$id}/approve")->assertOk();
@@ -61,7 +61,7 @@ class ApprovalNotificationPolicyTest extends TestCase
         $this->assertSame(0, $this->unreadFor($depot, $id));
         $this->assertDatabaseHas('notifications', ['user_id' => $employeeUser->id, 'type' => 'otr_approved']);
         $this->assertSame(1, $this->countFor($hr, $id));
-        $this->assertSame(0, $this->countFor($admin, $id));
+        $this->assertSame(0, $this->unreadFor($admin, $id));
     }
 
     public function test_withdrawn_request_clears_the_managers_alert_without_telling_depot(): void

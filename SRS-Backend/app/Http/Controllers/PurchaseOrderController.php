@@ -78,7 +78,7 @@ class PurchaseOrderController extends Controller
             ? ['prf:id,prf_number,requested_by', 'prf.requester:id,name', 'creator:id,name', 'items:id,po_id,qty,total',
                'igi:id,igi_number,status,approval_status,po_id,date', 'igis:id,igi_number,status,approval_status,po_id,date',
                'selectedQuotation:id,supplier_id', 'selectedQuotation.supplier:id,company_name']
-            : ['prf:id,prf_number', 'creator:id,name', 'items', 'igi:id,igi_number,status,po_id', 'igis:id,igi_number,status,po_id,date', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier']);
+            : ['prf:id,prf_number', 'creator:id,name', 'items', 'igi:id,igi_number,status,po_id', 'igis:id,igi_number,status,po_id,date', 'approvals.approver:id,name', 'selectedQuotation.supplier']);
         $query = PurchaseOrder::with($relations)->orderByDesc('created_at');
         if ($summary) {
             $query->select(['id', 'prf_id', 'po_number', 'vendor', 'status', 'created_at']);

@@ -174,6 +174,9 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
     Route::get('/intervention-shifts', [InterventionShiftPlanController::class, 'index']);
     Route::post('/intervention-shifts/bulk', [InterventionShiftPlanController::class, 'bulkUpdate']);
 
+    // Everyone's leave and overtime forms read these; index() limits what non-HR users get.
+    Route::get('/settings', [SettingsController::class, 'index']);
+
     Route::get('/maintenance-tasks/options', [MaintenanceTaskController::class, 'options']);
     Route::get('/maintenance-tasks', [MaintenanceTaskController::class, 'index']);
     Route::post('/maintenance-tasks', [MaintenanceTaskController::class, 'store']);
@@ -336,7 +339,6 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::delete('/disciplinary-cases/{disciplinaryCase}', [DisciplinaryCaseController::class, 'destroy']);
 
         // Settings
-        Route::get('/settings',                            [SettingsController::class, 'index']);
         Route::post('/settings',                           [SettingsController::class, 'update']);
         Route::get('/settings/managers',                   [SettingsController::class, 'managers']);
         Route::get('/settings/manager/{userId}/employees', [SettingsController::class, 'managerEmployees']);

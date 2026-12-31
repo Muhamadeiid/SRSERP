@@ -5,16 +5,17 @@ namespace Tests\Feature;
 use App\Models\Employee;
 use App\Models\LeaveBalance;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
 class LeaveBalanceIsolationTest extends TestCase
 {
-    use RefreshDatabase;
+    use DatabaseTransactions;
 
     public function test_updating_one_employee_balance_does_not_change_another_employee(): void
     {
         $hr = User::create([
+            'is_active' => true,
             'name' => 'HR Officer',
             'email' => 'balance-isolation@srs.test',
             'password' => bcrypt('test-only'),
@@ -24,13 +25,13 @@ class LeaveBalanceIsolationTest extends TestCase
             'name' => 'First Employee',
             'position' => 'Technician',
             'department' => 'CM',
-            'status' => 'On Site',
+            'status' => 'on_site', 'work_location' => 'Depot',
         ]);
         $second = Employee::create([
             'name' => 'Second Employee',
             'position' => 'Technician',
             'department' => 'CM',
-            'status' => 'On Site',
+            'status' => 'on_site', 'work_location' => 'Depot',
         ]);
         LeaveBalance::create([
             'employee_id' => $first->id,
@@ -51,7 +52,7 @@ class LeaveBalanceIsolationTest extends TestCase
             'early' => 0,
         ]);
 
-        $this->actingAs($hr)
+        $this->actingAs($hr, 'sanctum')
             ->putJson("/api/employees/{$first->id}/leave-balance", [
                 'annual' => 21,
                 'annual_remaining' => 11,
@@ -76,6 +77,7 @@ class LeaveBalanceIsolationTest extends TestCase
     public function test_leave_balance_only_accepts_quarter_day_increments(): void
     {
         $hr = User::create([
+            'is_active' => true,
             'name' => 'HR Quarter Validator',
             'email' => 'balance-quarter@srs.test',
             'password' => bcrypt('test-only'),
@@ -85,10 +87,10 @@ class LeaveBalanceIsolationTest extends TestCase
             'name' => 'Quarter Balance Employee',
             'position' => 'Technician',
             'department' => 'CM',
-            'status' => 'On Site',
+            'status' => 'on_site', 'work_location' => 'Depot',
         ]);
 
-        $this->actingAs($hr)
+        $this->actingAs($hr, 'sanctum')
             ->putJson("/api/employees/{$employee->id}/leave-balance", [
                 'annual' => 15,
                 'annual_remaining' => 1.18,
@@ -98,7 +100,7 @@ class LeaveBalanceIsolationTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors('annual_remaining');
 
-        $this->actingAs($hr)
+        $this->actingAs($hr, 'sanctum')
             ->putJson("/api/employees/{$employee->id}/leave-balance", [
                 'annual' => 15,
                 'annual_remaining' => 1.25,

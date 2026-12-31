@@ -11,14 +11,22 @@ use Illuminate\Http\Request;
 
 class SettingsController extends Controller
 {
+    /** The settings every employee's leave and overtime forms need; the rest is for HR. */
+    private const FORM_KEYS = [
+        'leave_purpose_options', 'otr_result_options', 'attendance_regular_weekly_off_day',
+        'attendance_saturday_rotation_enabled', 'attendance_group_a_off_even_week',
+    ];
+
     public function __construct(private LeaveYearService $leaveYears)
     {
     }
 
     /** GET /api/settings */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $settings = SystemSetting::all()->pluck('value', 'key');
+        $settings = SystemSetting::query()
+            ->when(! $request->user()->isHR(), fn ($query) => $query->whereIn('key', self::FORM_KEYS))
+            ->pluck('value', 'key');
         return response()->json(['success' => true, 'data' => $settings]);
     }
 

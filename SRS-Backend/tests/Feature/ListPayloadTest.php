@@ -40,7 +40,11 @@ class ListPayloadTest extends TestCase
             'leave_type' => 'annual', 'status' => 'approved', 'depot_signature' => self::SIGNATURE,
         ]);
 
-        foreach (['leave-requests', 'users', 'auth/me', 'employees?light=1&per_page=500', 'release-notes'] as $list) {
+        $prf = \App\Models\Prf::create(['requested_by' => $admin->id, 'date' => today(), 'status' => 'approved']);
+        $po = \App\Models\PurchaseOrder::create(['prf_id' => $prf->id, 'date' => today(), 'status' => 'received', 'approval_status' => 'approved', 'created_by' => $admin->id]);
+        \App\Models\PurchaseOrderApproval::create(['po_id' => $po->id, 'stage' => 'depot_manager', 'action' => 'approve', 'approver_id' => $admin->id, 'acted_at' => now()]);
+
+        foreach (['procurement/pos', 'procurement/pos?list=1', 'procurement/igis', 'leave-requests', 'users', 'auth/me', 'employees?light=1&per_page=500', 'release-notes'] as $list) {
             $this->assertStringNotContainsString('bGlzdC1zaWduYXR1cmU', $this->getJson("/api/{$list}")->assertOk()->getContent(), $list);
         }
 
@@ -48,6 +52,23 @@ class ListPayloadTest extends TestCase
         $this->getJson("/api/users/{$admin->id}/signature")->assertOk()->assertJsonPath('data.e_signature', self::SIGNATURE);
         $this->getJson("/api/employees/{$employee->id}")->assertOk()->assertJsonPath('e_signature', self::SIGNATURE);
         $this->getJson("/api/leave-requests/{$leave->id}")->assertOk()->assertJsonPath('data.depot_signature', self::SIGNATURE);
+    }
+
+    public function test_staff_read_only_the_settings_their_forms_use(): void
+    {
+        \App\Models\SystemSetting::updateOrCreate(['key' => 'leave_purpose_options'], ['value' => 'Custom purpose']);
+        \App\Models\SystemSetting::updateOrCreate(['key' => 'payroll_period_start'], ['value' => '26']);
+        $staff = $this->admin();
+        $staff->update(['role' => 'staff']);
+        Sanctum::actingAs($staff);
+
+        $data = $this->getJson('/api/settings')->assertOk()->json('data');
+        $this->assertSame('Custom purpose', $data['leave_purpose_options']);
+        $this->assertArrayNotHasKey('payroll_period_start', $data);
+        $this->postJson('/api/settings', ['key' => 'leave_purpose_options', 'value' => 'x'])->assertForbidden();
+
+        Sanctum::actingAs($this->admin());
+        $this->assertSame('26', $this->getJson('/api/settings')->assertOk()->json('data.payroll_period_start'));
     }
 
     public function test_the_leave_list_does_not_query_once_per_request(): void

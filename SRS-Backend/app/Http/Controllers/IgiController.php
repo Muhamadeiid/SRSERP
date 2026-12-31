@@ -42,7 +42,7 @@ class IgiController extends Controller
         // ?list=1 (master list): item counts instead of items, no signatures.
         $query = $request->boolean('list')
             ? IncomingGoodsInspection::with($relations)->withCount('items')
-            : IncomingGoodsInspection::with(array_merge($relations, ['items', 'approvals.approver:id,name,role,department,e_signature']));
+            : IncomingGoodsInspection::with(array_merge($relations, ['items', 'approvals.approver:id,name,role,department']));
         $query->orderByDesc('created_at');
 
         if ($request->filled('status')) {

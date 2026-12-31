@@ -1055,7 +1055,7 @@ function AssignmentRulesPanel() {
   const [ruleMode, setRuleMode] = useState('position_location')
   const [draft, setDraft] = useState({ match_field: 'position', match_value: '', direct_manager_id: null, manager_name: '', department: '', work_location: '' })
 
-  const load = () => listAssignmentRules().then(setRules).finally(() => setLoad(false))
+  const load = () => listAssignmentRules().then(setRules).catch(() => {}).finally(() => setLoad(false))
   useEffect(() => { load() }, [])
 
   const deptLabel = (key) => departments.find(d => d.key === key)?.label_en ?? key

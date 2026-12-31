@@ -23,7 +23,7 @@ class MeasureSpeed extends Command
         'Every page' => ['auth/me', 'notifications?tab=all&limit=50'],
         'Dashboard' => ['employees/stats', 'attendance?date={today}', 'attendance/dashboard-week?start_date={week}&end_date={today}', 'leave-requests?dashboard=overview',
             'procurement/prfs?summary=1', 'maintenance-tasks', 'withdrawals/stats', 'employees/upcoming-birthdays'],
-        'Procurement' => ['procurement/prfs', 'procurement/pos', 'procurement/igis', 'procurement/suppliers', 'procurement/suppliers?summary=1', 'procurement/master-control', 'procurement/control-log'],
+        'Procurement' => ['procurement/prfs', 'procurement/pos?list=1', 'procurement/pos?summary=1', 'procurement/igis?list=1', 'procurement/suppliers', 'procurement/suppliers?summary=1', 'procurement/master-control', 'procurement/control-log'],
         'HR' => ['employees', 'employees/org-chart', 'leave-requests', 'leave-requests/calendar', 'assets', 'disciplinary-cases', 'resignation-requests', 'attendance?start_date={month}&end_date={today}'],
         'Other' => ['release-notes', 'inventory-items', 'incident-reports', 'it-assets', 'calendar/events?from={month}&to={today}', 'calendar/tasks', 'calendar/users', 'schedule?year={y}&month={m}', 'users', 'settings', 'projects', 'lookups'],
     ];
