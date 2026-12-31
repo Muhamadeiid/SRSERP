@@ -241,7 +241,7 @@ class PurchaseOrderController extends Controller
             'tax'              => 'nullable|numeric|min:0',
             'withholding_tax'  => 'nullable|numeric|min:0',
             'withholding_tax_additive' => 'nullable|boolean',
-            'vat_rate'         => 'nullable|numeric|in:0,' . PurchaseOrder::VAT_RATE,
+            'vat_rate'         => 'nullable|numeric|in:' . PurchaseOrder::VAT_RATE,
             'withholding_type' => 'nullable|in:' . implode(',', array_keys(PurchaseOrder::WITHHOLDING_RATES)),
             'delivery_terms'   => 'nullable|string|max:500',
             'delivery_period'  => 'nullable|string|max:255',
@@ -327,8 +327,8 @@ class PurchaseOrderController extends Controller
                 ], 422);
             }
 
-            // VAT 14% unless switched off; withholding tax chosen from the list.
-            $vatRate = (float) ($data['vat_rate'] ?? PurchaseOrder::VAT_RATE);
+            // VAT is always 14% (2026-12-31); withholding tax chosen from the list.
+            $vatRate = (float) PurchaseOrder::VAT_RATE;
             $withholdingType = $data['withholding_type'] ?? 'none';
 
             $po = PurchaseOrder::create([
@@ -423,7 +423,7 @@ class PurchaseOrderController extends Controller
             'tax'              => 'nullable|numeric|min:0',
             'withholding_tax'  => 'nullable|numeric|min:0',
             'withholding_tax_additive' => 'nullable|boolean',
-            'vat_rate'         => 'nullable|numeric|in:0,' . PurchaseOrder::VAT_RATE,
+            'vat_rate'         => 'nullable|numeric|in:' . PurchaseOrder::VAT_RATE,
             'withholding_type' => 'nullable|in:' . implode(',', array_keys(PurchaseOrder::WITHHOLDING_RATES)),
             'delivery_terms'   => 'nullable|string|max:500',
             'delivery_period'  => 'nullable|string|max:255',
@@ -611,9 +611,10 @@ class PurchaseOrderController extends Controller
                 // Switching a PO to the rate choices (or changing them).
                 $type = $data['withholding_type'] ?? ($po->withholding_type ?: 'none');
                 $po->update([
-                    'vat_rate'         => array_key_exists('vat_rate', $data) && $data['vat_rate'] !== null
+                    'vat_rate'         => isset($data['vat_rate'])
                         ? (float) $data['vat_rate']
-                        : ($po->vat_rate ?? PurchaseOrder::VAT_RATE),
+                        // An older PO made without VAT keeps its total until VAT is applied to it.
+                        : ($po->vat_rate ?? ((float) $po->tax > 0 ? PurchaseOrder::VAT_RATE : 0)),
                     'withholding_type' => $type,
                     'withholding_rate' => PurchaseOrder::WITHHOLDING_RATES[$type] ?? 0,
                 ]);

@@ -153,7 +153,7 @@ class PurchaseOrder extends Model
         ];
     }
 
-    /** VAT added to every PO unless it is switched off. */
+    /** VAT added to every PO; it cannot be switched off (2026-12-31). */
     public const VAT_RATE = 14;
 
     /** Egyptian withholding tax (deducted from the subtotal before VAT). */

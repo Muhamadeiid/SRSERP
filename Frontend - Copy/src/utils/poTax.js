@@ -1,4 +1,4 @@
-// PO taxes: VAT 14% is added by default (can be switched off) and the
+// PO taxes: VAT 14% is always added and the
 // Egyptian withholding tax is deducted from the subtotal (before VAT).
 // Must match PurchaseOrder::VAT_RATE / WITHHOLDING_RATES on the backend.
 
@@ -16,8 +16,8 @@ export const withholdingType = (value) =>
 const round2 = (n) => Math.round(n * 100) / 100
 
 /** Amounts for the PO form while it is being filled in. */
-export function taxAmounts(subtotal, vatOn, whtType) {
-  const vat = vatOn ? round2(subtotal * VAT_RATE / 100) : 0
+export function taxAmounts(subtotal, whtType) {
+  const vat = round2(subtotal * VAT_RATE / 100)
   const wht = round2(subtotal * withholdingType(whtType).rate / 100)
   return { vat, wht, total: round2(subtotal + vat - wht) }
 }

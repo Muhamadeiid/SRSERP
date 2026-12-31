@@ -282,13 +282,13 @@ class PrfItemQuotationTest extends TestCase
         $this->getJson("/api/procurement/prfs/{$prf->id}")->assertOk()->assertJsonPath('data.purchase_order.id', $second['id']);
     }
 
-    public function test_po_adds_fourteen_percent_vat_by_default_and_deducts_the_chosen_withholding_tax(): void
+    public function test_po_adds_fixed_fourteen_percent_vat_and_deducts_the_chosen_withholding_tax(): void
     {
         [$prf, $items] = $this->prfWithItems(1);
         Sanctum::actingAs($this->user('admin'));
         $item = ['prf_item_id' => $items[0]->id, 'item_description' => 'Item 1', 'qty' => 4, 'unit_price' => 250];
 
-        // Default: 14% VAT, no withholding.
+        // Always 14% VAT, no withholding.
         $po = $this->postJson('/api/procurement/pos', ['prf_id' => $prf->id, 'items' => [$item]])->assertCreated()->json('data');
         $this->assertEquals(14, $po['vat_rate']);
         $this->assertEquals(140, $po['tax']);
@@ -302,8 +302,11 @@ class PrfItemQuotationTest extends TestCase
         $this->assertEquals(1, $po['withholding_rate']);
         $this->assertEquals(10, $po['withholding_tax']);
 
-        // Switch VAT off and use services 3%.
-        $po = $this->putJson("/api/procurement/pos/{$po['id']}", ['vat_rate' => 0, 'withholding_type' => 'services'])->assertOk()->json('data');
+        // VAT cannot be switched off.
+        $this->putJson("/api/procurement/pos/{$po['id']}", ['vat_rate' => 0])->assertStatus(422);
+        // A PO made without VAT before the rule keeps its total until VAT is applied.
+        PurchaseOrder::whereKey($po['id'])->update(['vat_rate' => 0, 'tax' => 0]);
+        $po = $this->putJson("/api/procurement/pos/{$po['id']}", ['withholding_type' => 'services'])->assertOk()->json('data');
         $this->assertEquals(0, $po['tax']);
         $this->assertEquals(30, $po['withholding_tax']);
 

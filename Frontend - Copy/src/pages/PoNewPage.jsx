@@ -40,7 +40,6 @@ export default function PoNewPage() {
     payment_terms:    '100% After Received',
     receipt_location: 'Company Warehouse',
     comments:         'Banking Transfer',
-    vat_on:           true,
     withholding_type: 'none',
     items:            [],
     selected_quotation_id: '',
@@ -133,7 +132,7 @@ export default function PoNewPage() {
 
   // ── Totals ───────────────────────────────────────────────────────────────
   const subtotal        = form.items.reduce((s, it) => s + (parseFloat(it.qty) || 0) * (parseFloat(it.unit_price) || 0), 0)
-  const { vat: vatAmt, wht: withholdingAmt, total: grandTotal } = taxAmounts(subtotal, form.vat_on, form.withholding_type)
+  const { vat: vatAmt, wht: withholdingAmt, total: grandTotal } = taxAmounts(subtotal, form.withholding_type)
 
   // ── Submit ───────────────────────────────────────────────────────────────
   const submit = async (e) => {
@@ -152,7 +151,6 @@ export default function PoNewPage() {
         category:         form.category,
         vendor:           form.vendor,
         supplier_id:      form.supplier_id ? Number(form.supplier_id) : null,
-        vat_rate:         form.vat_on ? VAT_RATE : 0,
         withholding_type: form.withholding_type,
         delivery_terms:   form.delivery_terms,
         delivery_period:  form.delivery_period,
@@ -383,11 +381,7 @@ export default function PoNewPage() {
                   <span className="font-semibold text-secondary-700">EGP {fmt(subtotal)}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs gap-4">
-                  <label className="flex items-center gap-2 text-neutral-600 font-semibold cursor-pointer">
-                    <input type="checkbox" checked={form.vat_on}
-                      onChange={e => set('vat_on', e.target.checked)} />
-                    Add {VAT_RATE}% VAT
-                  </label>
+                  <span className="text-neutral-600 font-semibold">VAT {VAT_RATE}%</span>
                   <span className="w-32 text-right font-semibold text-secondary-700">+ EGP {fmt(vatAmt)}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs gap-4">

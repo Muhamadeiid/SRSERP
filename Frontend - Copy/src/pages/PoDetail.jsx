@@ -87,12 +87,7 @@ export default function PoDetail() {
       && !window.confirm('Changing the tax sends this PO back to the Depot Manager to approve again. Continue?')) return
     setSavingTax(true)
     try {
-      // Send both choices so an older PO switches fully to the rates.
-      const current = {
-        vat_rate: po.vat_rate ?? (Number(po.tax) > 0 ? VAT_RATE : 0),
-        withholding_type: po.withholding_type || 'none',
-      }
-      await updatePo(id, { ...current, ...patch })
+      await updatePo(id, { withholding_type: po.withholding_type || 'none', ...patch })
       setPo((await getPo(id))?.data ?? null)
     } catch (e) {
       alert(e.message)
@@ -373,13 +368,14 @@ export default function PoDetail() {
               <span className="font-semibold text-secondary-700">EGP {fmt(subtotal)}</span>
             </div>
             <div className="flex justify-between items-center gap-3">
-              {canEditTax ? (
-                <label className="flex items-center gap-2 text-neutral-600 font-semibold cursor-pointer">
-                  <input type="checkbox" disabled={savingTax} checked={totals.rated ? totals.vatRate > 0 : Number(po.tax) > 0}
-                    onChange={e => saveTax({ vat_rate: e.target.checked ? VAT_RATE : 0 })} />
-                  Add {VAT_RATE}% VAT
-                </label>
-              ) : <span className="text-neutral-500">{totals.vatLabel}</span>}
+              <span className="text-neutral-500">
+                {totals.vatLabel}
+                {/* VAT is fixed; only a PO made without it before 2026-12-31 can still get it. */}
+                {canEditTax && Number(po.vat_rate || 0) === 0 && Number(po.tax || 0) === 0 && (
+                  <button type="button" disabled={savingTax} onClick={() => saveTax({ vat_rate: VAT_RATE })}
+                    className="ml-2 font-bold text-primary hover:underline disabled:opacity-50">Apply {VAT_RATE}%</button>
+                )}
+              </span>
               <span className="text-neutral-600">+ EGP {fmt(po.tax)}</span>
             </div>
             <div className="flex justify-between items-center gap-3">
