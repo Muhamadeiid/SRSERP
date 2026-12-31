@@ -30,7 +30,7 @@ const STATUS_STYLE = {
 }
 const FILTERS = [
   ['all', 'All'], ['Open', 'Open'], ['Closed', 'Closed'],
-  ['Supplied', 'Supplied'], ['Partily supplied', 'Partly supplied'], ['Not supplied', 'Not supplied'], ['Cancelled', 'Cancelled'],
+  ['Supplied', 'Supplied'], ['Over supplied', 'Over supplied'], ['Partily supplied', 'Partly supplied'], ['Not supplied', 'Not supplied'], ['Cancelled', 'Cancelled'],
 ]
 const PALETTE = ['#1B5E38', '#2F80ED', '#F2994A', '#9B51E0', '#EB5757', '#27AE60', '#F2C94C', '#56CCF2', '#6D6D6D', '#BB6BD9', '#219653', '#828282']
 
@@ -281,7 +281,7 @@ export default function MasterControlSheet() {
                       if (c.key === 'AD') return <td key={c.key} className={`${base} font-semibold ${STATUS_STYLE[r.v.AD] || ''}`}>{r.v.AD}</td>
                       if (c.key === 'E' && r.prf_id) return <td key={c.key} className={base}><button onClick={() => navigate(`/procurement/${r.prf_id}`)} className="font-semibold text-primary hover:underline">{r.v.E}</button></td>
                       if (c.key === 'N' && r.po_id) return <td key={c.key} className={base}><button onClick={() => navigate(`/procurement/po/${r.po_id}`)} className="font-semibold text-primary hover:underline">{r.v.N}</button></td>
-                      if (c.key === 'I' && r.source === 'system' && data.can_edit) {
+                      if (c.key === 'I' && r.source === 'system' && data.can_edit && !r.has_quotation) {
                         return (
                           <td key={c.key} className={base}>
                             {editing === `${r.id}-I` ? (

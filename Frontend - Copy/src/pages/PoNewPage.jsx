@@ -4,6 +4,7 @@ import { Loader2, Trash2, Plus, CheckCircle, X, ArrowLeft, FileText } from 'luci
 import { getPrf } from '../services/prfService'
 import { createPo } from '../services/poService'
 import { getBudgets, getQuotations, getSuppliers } from '../services/procurementRegistryService'
+import { vendorDetails } from '../utils/vendorDetails'
 import { VAT_RATE, WITHHOLDING_TYPES, taxAmounts } from '../utils/poTax'
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -84,9 +85,7 @@ export default function PoNewPage() {
           selected_quotation_id: quote.id,
           vendor: quote.supplier?.company_name || f.vendor,
           supplier_id: quote.supplier_id || '',
-          vendor_address: quote.supplier_address || quote.supplier?.company_address || '',
-          vendor_contact: quote.supplier?.interface_person || '',
-          vendor_phone_email: quote.supplier_phone || quote.supplier?.phone_email || quote.supplier?.contact_number || '',
+          ...vendorDetails(quote),
           delivery_period: quote.delivery_time || f.delivery_period,
         }))
         return
@@ -108,9 +107,7 @@ export default function PoNewPage() {
         selected_quotation_id: selectedQuote?.id || '',
         vendor: selectedQuote?.supplier?.company_name || f.vendor,
         supplier_id: selectedQuote?.supplier_id || '',
-        vendor_address: selectedQuote?.supplier_address || selectedQuote?.supplier?.company_address || '',
-        vendor_contact: selectedQuote?.supplier?.interface_person || '',
-        vendor_phone_email: selectedQuote?.supplier_phone || selectedQuote?.supplier?.phone_email || selectedQuote?.supplier?.contact_number || '',
+        ...vendorDetails(selectedQuote),
       }))
     } catch (e) {
       setErr(e.message || 'Failed to load PRF')
@@ -261,9 +258,7 @@ export default function PoNewPage() {
               {!form.selected_quotation_id && <select value={form.supplier_id} onChange={e => {
                 const supplier = suppliers.find(s => String(s.id) === e.target.value)
                 setForm(current => ({ ...current, supplier_id: e.target.value,
-                  vendor: supplier?.company_name || '', vendor_address: supplier?.company_address || '',
-                  vendor_contact: supplier?.interface_person || '',
-                  vendor_phone_email: supplier?.phone_email || supplier?.contact_number || '',
+                  vendor: supplier?.company_name || '', ...vendorDetails(null, supplier),
                 }))
               }} className={INPUT}>
                 <option value="">Select from Vendor Master List</option>
@@ -287,7 +282,7 @@ export default function PoNewPage() {
               )}
               {!quoteId && !form.direct_order && !form.sole_supplier && (
                 <label className="flex-1 min-w-[240px] text-[10px] font-bold text-neutral-400 uppercase tracking-wider">Selected Quotation
-                  <select required value={form.selected_quotation_id} onChange={e => { const q=quotations.find(x=>String(x.id)===e.target.value); setForm(f=>({...f,selected_quotation_id:e.target.value,vendor:q?.supplier?.company_name || '',supplier_id:q?.supplier_id || '',vendor_address:q?.supplier_address || q?.supplier?.company_address || '',vendor_contact:q?.supplier?.interface_person || '',vendor_phone_email:q?.supplier_phone || q?.supplier?.phone_email || q?.supplier?.contact_number || ''})) }} className={INPUT + ' mt-1.5'}>
+                  <select required value={form.selected_quotation_id} onChange={e => { const q=quotations.find(x=>String(x.id)===e.target.value); setForm(f=>({...f,selected_quotation_id:e.target.value,vendor:q?.supplier?.company_name || '',supplier_id:q?.supplier_id || '',...vendorDetails(q)})) }} className={INPUT + ' mt-1.5'}>
                     <option value="">Select approved quotation</option>
                     {quotations.map(q=><option key={q.id} value={q.id}>{q.supplier?.company_name} — EGP {fmt(Number(q.price_before_vat)+Number(q.vat||0))} — {q.lead_time_days ?? '—'} days</option>)}
                   </select>

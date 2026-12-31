@@ -138,6 +138,21 @@ class PurchaseOrder extends Model
         return $this->belongsTo(ProcurementBudgetPlan::class, 'budget_plan_id');
     }
 
+    /** Vendor details printed on a PO: what the quotation says, else the vendor record. */
+    public static function vendorDetails(?ProcurementQuotation $quote, ?ProcurementSupplier $supplier): array
+    {
+        $phoneEmail = collect([
+            $quote?->supplier_phone ?: $supplier?->contact_number,
+            $quote?->supplier_email ?: $supplier?->phone_email,
+        ])->map(fn ($v) => trim((string) $v))->filter()->unique()->implode(' · ');
+
+        return [
+            'vendor_address' => $quote?->supplier_address ?: $supplier?->company_address,
+            'vendor_contact' => $quote?->supplier_contact ?: $supplier?->interface_person,
+            'vendor_phone_email' => $phoneEmail !== '' ? mb_substr($phoneEmail, 0, 255) : null,
+        ];
+    }
+
     /** VAT added to every PO unless it is switched off. */
     public const VAT_RATE = 14;
 

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, X, Trash2, FileText, Loader2 } from 'lucide-react'
 import { createQuotation, deleteQuotation } from '../../services/procurementRegistryService'
+import { vendorContactFields } from '../../utils/vendorDetails'
 
 const fmtMoney = n => Number(n || 0).toLocaleString('en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
@@ -31,7 +32,7 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
   const startQuote = () => {
     setErr('')
     setForm({
-      supplier_id: '', supplier_address: '', supplier_phone: '', reference: '',
+      supplier_id: '', supplier_address: '', supplier_contact: '', supplier_phone: '', supplier_email: '', reference: '',
       received_date: today(), delivery_time: '', lead_time_weeks: '', minimum_order_quantity: '', expiry_date: '', notes: '',
       rows: openItems.map(it => ({ prf_item_id: it.id, description: it.description, qty: Number(it.quantity), unit: it.unit, unit_price: '', include: true })),
     })
@@ -42,10 +43,14 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
     setForm(f => ({
       ...f,
       supplier_id: id,
-      supplier_address: s?.company_address ?? '',
-      supplier_phone: s?.contact_number || s?.phone_email || '',
+      ...vendorContactFields(s),
     }))
   }
+
+  const missingDetails = form?.supplier_id
+    ? [['supplier_address', 'address'], ['supplier_contact', 'contact person'], ['supplier_phone', 'phone'], ['supplier_email', 'e-mail']]
+      .filter(([k]) => !vendorContactFields(suppliers.find(x => String(x.id) === String(form.supplier_id)))[k]).map(([, l]) => l)
+    : []
 
   const setRow = (idx, patch) => setForm(f => ({ ...f, rows: f.rows.map((r, i) => i === idx ? { ...r, ...patch } : r) }))
   const included = form ? form.rows.filter(r => r.include) : []
@@ -61,10 +66,11 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
         supplier_id: Number(form.supplier_id),
         supplier_address: form.supplier_address || null,
         supplier_phone: form.supplier_phone || null,
+        supplier_contact: form.supplier_contact || null,
+        supplier_email: form.supplier_email || null,
         reference: form.reference || null,
         received_date: form.received_date,
         delivery_time: form.delivery_time || null,
-        // Master List F09 columns: Expected Lead Time (Week) and MOQ.
         lead_time_days: form.lead_time_weeks === '' ? null : Math.round(Number(form.lead_time_weeks) * 7),
         minimum_order_quantity: form.minimum_order_quantity === '' ? null : Number(form.minimum_order_quantity),
         expiry_date: form.expiry_date || null,
@@ -118,7 +124,7 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
                     Date {fmtDate(q.received_date)} · Delivery {q.delivery_time || '—'} · Expires {fmtDate(q.expiry_date)}
                     {q.reference && ` · Ref ${q.reference}`}
                   </p>
-                  <p className="text-[11px] text-neutral-400">{[q.supplier_address, q.supplier_phone].filter(Boolean).join(' · ') || '—'}</p>
+                  <p className="text-[11px] text-neutral-400">{[q.supplier_address, q.supplier_contact, q.supplier_phone, q.supplier_email].filter(Boolean).join(' · ') || '—'}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   {po ? (
@@ -215,8 +221,19 @@ export default function QuotationsPanel({ prf, quotations, suppliers, canManage,
                 </select>
                 {suppliers.some(s => s.status !== 'approved') && <span className="mt-1 block text-[11px] text-neutral-400">Greyed-out suppliers need their assessment completed in Procurement Records → Suppliers.</span>}
               </label>
+              {missingDetails.length > 0 && (
+                <p className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  The vendor record has no {missingDetails.join(', ')}. Type it below and it is saved for next time.
+                </p>
+              )}
               <label className="sm:col-span-2"><span className={LABEL}>Address</span>
                 <input value={form.supplier_address} onChange={e => setForm({ ...form, supplier_address: e.target.value })} className={INPUT} />
+              </label>
+              <label><span className={LABEL}>Contact Person</span>
+                <input maxLength={255} value={form.supplier_contact} onChange={e => setForm({ ...form, supplier_contact: e.target.value })} className={INPUT} />
+              </label>
+              <label><span className={LABEL}>E-mail</span>
+                <input maxLength={255} value={form.supplier_email} onChange={e => setForm({ ...form, supplier_email: e.target.value })} className={INPUT} />
               </label>
               <label><span className={LABEL}>Phone</span>
                 <input value={form.supplier_phone} onChange={e => setForm({ ...form, supplier_phone: e.target.value })} className={INPUT} />

@@ -418,6 +418,33 @@ class PrfItemQuotationTest extends TestCase
         return [$prf, $items];
     }
 
+    public function test_vendor_details_reach_the_quotation_the_po_and_the_vendor_record(): void
+    {
+        [$prf, $items] = $this->prfWithItems(1);
+        $supplier = $this->supplier();
+        Sanctum::actingAs($this->user('procurement'));
+
+        $quote = $this->postJson("/api/procurement/prfs/{$prf->id}/quotations", [
+            'supplier_id' => $supplier->id, 'received_date' => '2098-01-15',
+            'supplier_address' => 'Giza', 'supplier_phone' => '0100000000',
+            'supplier_contact' => 'Test Contact', 'supplier_email' => 'sales@example.test',
+            'items' => [['prf_item_id' => $items[0]->id, 'unit_price' => 5]],
+        ])->assertCreated()->json('data');
+
+        // Blanks of the vendor record are filled; what it had is not overwritten.
+        $supplier->refresh();
+        $this->assertSame(['Cairo', 'Test Contact', 'sales@example.test'],
+            [$supplier->company_address, $supplier->interface_person, $supplier->phone_email]);
+
+        $this->postJson('/api/procurement/pos', [
+            'prf_id' => $prf->id, 'selected_quotation_id' => $quote['id'],
+            'items' => [['prf_item_id' => $items[0]->id, 'item_description' => 'Item 1', 'qty' => 2, 'unit_price' => 5]],
+        ])->assertCreated()
+            ->assertJsonPath('data.vendor_address', 'Giza')
+            ->assertJsonPath('data.vendor_contact', 'Test Contact')
+            ->assertJsonPath('data.vendor_phone_email', '0100000000 · sales@example.test');
+    }
+
     private function supplier(): ProcurementSupplier
     {
         return ProcurementSupplier::create([

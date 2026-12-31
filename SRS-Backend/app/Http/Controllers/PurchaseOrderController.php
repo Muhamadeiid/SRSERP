@@ -339,9 +339,7 @@ class PurchaseOrderController extends Controller
                 'category'         => $data['category']         ?? null,
                 'vendor'           => $supplier?->company_name ?? $data['vendor'] ?? null,
                 'supplier_id'      => $supplier?->id,
-                'vendor_address'   => $quote?->supplier_address ?: $supplier?->company_address,
-                'vendor_contact'   => $supplier?->interface_person,
-                'vendor_phone_email' => $quote?->supplier_phone ?: ($supplier?->phone_email ?: $supplier?->contact_number),
+                ...PurchaseOrder::vendorDetails($quote, $supplier),
                 'tax'              => 0,
                 'vat_rate'         => $vatRate,
                 'withholding_tax'  => 0,
@@ -555,9 +553,7 @@ class PurchaseOrderController extends Controller
                     'selected_quotation_id' => $nextQuote?->id,
                     'supplier_id' => $supplier?->id,
                     'vendor' => $supplier?->company_name ?? ($data['vendor'] ?? $po->vendor),
-                    'vendor_address' => $nextQuote?->supplier_address ?: $supplier?->company_address,
-                    'vendor_contact' => $supplier?->interface_person,
-                    'vendor_phone_email' => $nextQuote?->supplier_phone ?: ($supplier?->phone_email ?: $supplier?->contact_number),
+                    ...PurchaseOrder::vendorDetails($nextQuote, $supplier),
                 ]);
             }
 

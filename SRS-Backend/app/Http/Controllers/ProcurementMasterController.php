@@ -12,6 +12,7 @@ use App\Models\ProcurementQuotation;
 use App\Models\ProcurementQuotationItem;
 use App\Models\ProcurementRejectedGood;
 use App\Models\PurchaseOrderItem;
+use App\Models\User;
 use App\Services\TrackingNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,10 @@ class ProcurementMasterController extends Controller
 
     /** PRFs that reached procurement. Pending, rejected and rescheduled ones are not in the sheet. */
     private const STATUSES = ['approved', 'completed', 'closed', 'cancelled'];
+
+    /** Fixed values of every system line (2026-12-31). */
+    private const MOQ = 1;
+    private const EXPECTED_LEAD_WEEKS = 1;
 
     private function canRead(): bool
     {
@@ -81,6 +86,10 @@ class ProcurementMasterController extends Controller
     {
         $prfs = Prf::with(['requester:id,name,department', 'items'])
             ->whereIn('status', self::STATUSES)
+            // Cancelled counts only after the final approval; one withdrawn or merged before it never reached procurement.
+            ->where(fn ($q) => $q->where('status', '!=', 'cancelled')
+                ->orWhereHas('approvals', fn ($a) => $a->where('role', 'depot_manager')->where('action', 'approved'))
+                ->orWhereHas('purchaseOrders'))
             ->get()
             ->sortBy(fn ($p) => [$this->prfSeq($p->prf_number), $p->id])
             ->values();
@@ -90,21 +99,23 @@ class ProcurementMasterController extends Controller
 
         $prfItemIds = $prfs->flatMap(fn ($p) => $p->items->pluck('id'))->all();
 
-        // Active PO lines per PRF item (a cancelled PO frees the item again).
-        $poItems = PurchaseOrderItem::with(['po:id,po_number,date,status,created_by,selected_quotation_id,prf_id,vendor', 'po.creator:id,name'])
+        // PO lines per PRF item. A PO cancelled after its approval shows as Cancelled
+        // until the item gets a new PO; one cancelled before approval is left out.
+        $poItems = PurchaseOrderItem::with('po:id,po_number,date,status,selected_quotation_id,prf_id,vendor')
             ->whereIn('prf_item_id', $prfItemIds)
-            ->whereHas('po', fn ($q) => $q->where('status', '!=', 'cancelled'))
+            ->whereHas('po', fn ($q) => $q->where('status', '!=', 'cancelled')->orWhere('approval_status', 'approved'))
             ->orderBy('id')
             ->get()
+            ->sortBy(fn ($l) => $l->po->status === 'cancelled' ? [1, -$l->id] : [0, $l->id])
             ->groupBy('prf_item_id');
 
-        // Item-level quotations, then the selected whole-PRF quotation as a fallback.
+        // Item-level quotations, then the selected whole-PRF quotation (one without item lines) as a fallback.
         $quoteItems = ProcurementQuotationItem::whereIn('prf_item_id', $prfItemIds)->orderBy('id')->get()->keyBy('prf_item_id');
         $quoteIds = $quoteItems->pluck('quotation_id')
             ->merge($poItems->flatten()->pluck('po.selected_quotation_id'))->filter()->unique()->all();
         $quotes = ProcurementQuotation::with('supplier')->whereIn('id', $quoteIds)->get()->keyBy('id');
         $selectedByPrf = ProcurementQuotation::with('supplier')->whereIn('prf_id', $prfs->pluck('id'))
-            ->where('selected', true)->get()->keyBy('prf_id');
+            ->where('selected', true)->whereDoesntHave('items')->get()->keyBy('prf_id');
 
         // IGI lines per PO line, from IGIs that were not rejected.
         $poItemIds = $poItems->flatten()->pluck('id')->all();
@@ -116,12 +127,13 @@ class ProcurementMasterController extends Controller
         $rejected = $igiIds ? ProcurementRejectedGood::whereIn('igi_id', $igiIds)->get()
             ->groupBy(fn ($r) => $r->igi_id . '|' . mb_strtolower(trim($r->item_description))) : collect();
 
+        $responsible = $this->procurementResponsible();
         $rows = [];
         foreach ($prfs as $prf) {
-            $cancelled = $prf->status === 'cancelled';
             foreach ($prf->items->sortBy('sn') as $item) {
                 $poLine = optional($poItems->get($item->id))->first();
                 $po = $poLine?->po;
+                $cancelled = $prf->status === 'cancelled' || $po?->status === 'cancelled';
                 $qItem = $quoteItems->get($item->id);
                 $quote = ($qItem ? $quotes->get($qItem->quotation_id) : null)
                     ?? ($po?->selected_quotation_id ? $quotes->get($po->selected_quotation_id) : null)
@@ -129,11 +141,13 @@ class ProcurementMasterController extends Controller
                 $supplier = $quote?->supplier;
 
                 $lines = $poLine ? $igiItems->get($poLine->id, collect()) : collect();
-                $received = (float) $lines->sum('qty_received');
-                $rejectedQty = (float) $lines->sum(fn ($l) => $rejected->get($l->igi_id . '|' . mb_strtolower(trim((string) $l->description)), collect())->sum('quantity_affected'));
-                $accepted = max(0, $received - $rejectedQty);
+                $rejectedOf = fn ($set) => (float) $set->sum(fn ($l) => $rejected->get($l->igi_id . '|' . mb_strtolower(trim((string) $l->description)), collect())->sum('quantity_affected'));
+                $rejectedQty = $rejectedOf($lines);
+                // Accepted only once the IGI has its final approval (2026-12-31).
+                $approvedLines = $lines->filter(fn ($l) => $l->igi?->status === 'approved');
+                $accepted = round(max(0, (float) $approvedLines->sum('qty_received') - $rejectedOf($approvedLines)), 3);
                 $igis = $lines->pluck('igi')->filter()->unique('id')->sortBy('id');
-                $lastIgi = $igis->last();
+                $lastIgi = $igis->where('status', 'approved')->last() ?? $igis->last();
                 $origin = $supplier?->origin;
 
                 $rows[] = [
@@ -141,6 +155,7 @@ class ProcurementMasterController extends Controller
                     'id' => "S{$item->id}",
                     'prf_id' => $prf->id,
                     'po_id' => $po?->id,
+                    'has_quotation' => (bool) $quote?->received_date,
                     'data' => [
                         'B' => $item->description,
                         'C' => implode(', ', (array) $prf->material_category),
@@ -148,9 +163,10 @@ class ProcurementMasterController extends Controller
                         'E' => preg_replace('/-VOID.*$/', '', (string) $prf->prf_number),
                         'F' => $this->date($prf->date),
                         'G' => $this->date($item->required_by_date),
-                        // Requested on the MRF date; received is typed by Procurement (decision of 2026-12-28).
+                        // Requested on the MRF date; received is the date on the quotation (2026-12-31),
+                        // or the date typed in the sheet while the item has no quotation.
                         'H' => $this->date($prf->date),
-                        'I' => $this->date($item->quotation_received_date),
+                        'I' => $this->date($quote?->received_date ?? $item->quotation_received_date),
                         'K' => $supplier?->company_name ?? $po?->vendor,
                         // Egypt / Local unless the vendor is registered with another origin (2026-12-28).
                         'L' => $this->isLocal($origin) ? 'Egypt' : trim($origin),
@@ -162,14 +178,14 @@ class ProcurementMasterController extends Controller
                         'R' => $item->unit,
                         'S' => $poLine?->unit_price ?? $qItem?->unit_price,
                         'T' => 'EGP',
-                        'U' => $quote?->minimum_order_quantity !== null ? (float) $quote->minimum_order_quantity : null,
-                        'V' => $this->leadWeeks($quote),
-                        'W' => $po?->creator?->name,
+                        'U' => self::MOQ,
+                        'V' => self::EXPECTED_LEAD_WEEKS,
+                        'W' => $responsible,
                         'X' => $igis->pluck('igi_number')->implode(', ') ?: null,
                         'Y' => $this->date($lastIgi?->date),
                         'AA' => $cancelled ? null : $accepted,
                         'AB' => $cancelled || $rejectedQty == 0.0 ? null : $rejectedQty,
-                        'AC' => $cancelled ? null : max(0, (float) $item->quantity - $accepted),
+                        'AC' => $cancelled ? null : round(max(0, (float) $item->quantity - $accepted), 3),
                         'AI' => $poLine?->remark,
                         'AS' => $supplier?->status ? ucwords(str_replace('_', ' ', $supplier->status)) : null,
                     ],
@@ -255,13 +271,16 @@ class ProcurementMasterController extends Controller
         return response()->json(['success' => true, 'data' => ['id' => $prf->id, 'department' => $prf->department]]);
     }
 
-    /** "Quotation Recived Date" of one sheet line, typed by Procurement. */
+    /** "Quotation Recived Date" of a sheet line that has no quotation in the system. */
     public function updateQuotationReceived(Request $request, PrfItem $item): JsonResponse
     {
         if (! $this->canEdit()) {
             return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
         }
         $data = $request->validate(['date' => 'present|nullable|date_format:Y-m-d']);
+        if (ProcurementQuotationItem::where('prf_item_id', $item->id)->exists()) {
+            return response()->json(['success' => false, 'message' => 'This date comes from the quotation of the item'], 422);
+        }
         $requested = $this->date($item->prf?->date);
         if ($data['date'] && $requested && $data['date'] < $requested) {
             return response()->json(['success' => false, 'message' => 'The quotation cannot be received before its request date (MRF date)'], 422);
@@ -271,22 +290,11 @@ class ProcurementMasterController extends Controller
         return response()->json(['success' => true, 'data' => ['id' => $item->id, 'date' => $data['date']]]);
     }
 
-    /** Expected lead time in weeks: the quotation's lead time, else its delivery text ("2 weeks", "10 days"). */
-    private function leadWeeks(?ProcurementQuotation $quote): ?float
+    /** "Procurement Responsible" is always the purchasing person, whoever created the PO (2026-12-31). */
+    private function procurementResponsible(): ?string
     {
-        if (! $quote) {
-            return null;
-        }
-        if ($quote->lead_time_days) {
-            return round($quote->lead_time_days / 7, 1);
-        }
-        if (preg_match('/(\d+(?:\.\d+)?)\s*(week|wk|day|month|أسبوع|اسبوع|يوم|شهر)/iu', (string) $quote->delivery_time, $m)) {
-            $n = (float) $m[1];
-            $unit = mb_strtolower($m[2]);
-            $weeks = str_starts_with($unit, 'day') || $unit === 'يوم' ? $n / 7 : (str_starts_with($unit, 'month') || $unit === 'شهر' ? $n * 4.3 : $n);
-            return round($weeks, 1);
-        }
-        return null;
+        return User::where('is_active', true)->whereIn('role', ['procurement', 'purchasing'])
+            ->orderByRaw("role = 'procurement' desc")->orderBy('id')->value('name');
     }
 
     private function prfSeq(?string $number): int

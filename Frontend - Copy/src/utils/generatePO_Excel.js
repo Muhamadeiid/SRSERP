@@ -145,9 +145,12 @@ export async function generatePO_Excel(po) {
   ws.mergeCells('E11:F11')
   cell('E11', { value: 'Rotem SRS :', font: { bold: true }, align: { horizontal: 'left' } })
   edges('E11', 'F11', { top: THIN })
-  cell('A12', { value: supplier?.company_address ? ` ${supplier.company_address}` : '', font: { name: 'Calibri', size: 11 }, align: { vertical: 'bottom' } })
+  // The details saved with the PO first; POs from before that use the vendor record.
+  const address = po.vendor_address || supplier?.company_address
+  const phone = po.vendor_phone_email || supplier?.contact_number
+  cell('A12', { value: address ? ` ${address}` : '', font: { name: 'Calibri', size: 11 }, align: { vertical: 'bottom' } })
   cell('E12', { value: 'Shipping Address: 250 ST-Degla ', font: { size: 11 } })
-  cell('A13', { value: supplier?.contact_number ? `Phone : ${supplier.contact_number}` : 'Phone : ', fill: WHITE })
+  cell('A13', { value: `Phone : ${phone || ''}`, fill: WHITE })
   cell('E13', { value: 'Phone no: 201060604163', numFmt: '@' })
   edges('A14', 'J14', { bottom: THIN })
 

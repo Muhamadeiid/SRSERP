@@ -325,6 +325,8 @@ class ProcurementRegistryController extends Controller
             'supplier_id' => 'required|exists:procurement_suppliers,id',
             'supplier_address' => 'nullable|string|max:1000',
             'supplier_phone' => 'nullable|string|max:100',
+            'supplier_contact' => 'nullable|string|max:255',
+            'supplier_email' => 'nullable|string|max:255',
             'reference' => 'nullable|string|max:100',
             'requested_date' => 'nullable|date|before_or_equal:received_date',
             'received_date' => 'required|date',
@@ -375,6 +377,8 @@ class ProcurementRegistryController extends Controller
                 'supplier_id' => $supplier->id,
                 'supplier_address' => $data['supplier_address'] ?? $supplier->company_address,
                 'supplier_phone' => $data['supplier_phone'] ?? ($supplier->contact_number ?: $supplier->phone_email),
+                'supplier_contact' => $data['supplier_contact'] ?? $supplier->interface_person,
+                'supplier_email' => $data['supplier_email'] ?? null,
                 'reference' => $data['reference'] ?? null,
                 'requested_date' => $data['requested_date'] ?? null,
                 'received_date' => $data['received_date'],
@@ -391,6 +395,13 @@ class ProcurementRegistryController extends Controller
                 'created_by' => auth()->id(),
             ]);
             $quote->items()->createMany($rows);
+
+            // Details typed here that the vendor record was missing are kept for next time; nothing is overwritten.
+            $missing = collect([
+                'company_address' => $data['supplier_address'] ?? null, 'contact_number' => $data['supplier_phone'] ?? null,
+                'interface_person' => $data['supplier_contact'] ?? null, 'phone_email' => $data['supplier_email'] ?? null,
+            ])->filter(fn ($value, $key) => filled($value) && blank($supplier->{$key}))->all();
+            if ($missing) $supplier->update($missing);
 
             $this->syncQuotedCompletion($prf);
 
