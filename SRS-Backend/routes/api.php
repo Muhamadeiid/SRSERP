@@ -236,6 +236,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ProtectFormSignatures::c
         Route::post('/suppliers', [ProcurementRegistryController::class, 'storeSupplier']);
         Route::post('/suppliers/import', [ProcurementRegistryController::class, 'importSuppliers']);
         Route::put('/suppliers/{supplier}', [ProcurementRegistryController::class, 'updateSupplier']);
+        Route::get('/suppliers/{supplier}/evaluation-suggestion', [ProcurementRegistryController::class, 'evaluationSuggestion']);
         Route::post('/suppliers/{supplier}/evaluations', [ProcurementRegistryController::class, 'evaluateSupplier']);
         Route::get('/prfs/{prf}/quotations', [ProcurementRegistryController::class, 'quotations']);
         Route::post('/prfs/{prf}/quotations', [ProcurementRegistryController::class, 'storeQuotation']);

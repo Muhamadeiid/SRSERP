@@ -60,7 +60,7 @@ class ProcurementRegistryController extends Controller
         if (!$this->canAccess()) return response()->json(['message' => 'Forbidden'], 403);
         $q = ProcurementSupplier::query()->orderBy('company_name');
         if (!$request->boolean('summary')) {
-            $q->with('evaluations');
+            $q->with(['evaluations', 'evaluations.preparer:id,name,role']);
         }
         if ($request->filled('status')) $q->where('status', $request->status);
         if ($request->filled('search')) {
@@ -256,18 +256,30 @@ class ProcurementRegistryController extends Controller
         return true;
     }
 
+    /** Why a new evaluation cannot be recorded now, or null. */
+    private function evaluationBlocked(ProcurementSupplier $supplier): ?string
+    {
+        if ($supplier->successful_deliveries < 3) return 'Vendor evaluation starts after 3 successful deliveries';
+        if ($supplier->last_evaluated_at && $supplier->next_evaluation_at && $supplier->next_evaluation_at->isAfter(now()->addDays(7))) {
+            return 'The next vendor evaluation is not due yet';
+        }
+        return null;
+    }
+
+    /** Scores the system can work out for the next evaluation; the others are rated by hand. */
+    public function evaluationSuggestion(ProcurementSupplier $supplier): JsonResponse
+    {
+        if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can evaluate suppliers'], 403);
+        return response()->json(['success' => true, 'data' => \App\Services\VendorScorecard::for($supplier) + ['blocked' => $this->evaluationBlocked($supplier)]]);
+    }
+
     public function evaluateSupplier(Request $request, ProcurementSupplier $supplier): JsonResponse
     {
         if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can evaluate suppliers'], 403);
         $rules = ['evaluation_date' => 'nullable|date', 'notes' => 'nullable|string|max:2000'];
         foreach (self::RATING_KEYS as $key) $rules["ratings.{$key}"] = 'required|integer|between:1,5';
         $data = $request->validate($rules);
-        if ($supplier->successful_deliveries < 3) {
-            return response()->json(['message' => 'Vendor evaluation starts after 3 successful deliveries'], 422);
-        }
-        if ($supplier->last_evaluated_at && $supplier->next_evaluation_at && $supplier->next_evaluation_at->isAfter(now()->addDays(7))) {
-            return response()->json(['message' => 'The next vendor evaluation is not due yet'], 422);
-        }
+        if ($blocked = $this->evaluationBlocked($supplier)) return response()->json(['message' => $blocked], 422);
         $ratings = $data['ratings'];
         $total = array_sum($ratings);
         $percentage = 0;
@@ -279,9 +291,8 @@ class ProcurementRegistryController extends Controller
         $outcome = ProcurementSopPolicy::vendorEvaluationOutcome($percentage, $previous?->percentage);
 
         return DB::transaction(function () use ($supplier, $data, $ratings, $total, $percentage, $outcome) {
-            $next = ((int) ProcurementVendorEvaluation::lockForUpdate()->max('id')) + 1;
             $evaluation = ProcurementVendorEvaluation::create([
-                'evaluation_number' => 'VE-EG1-' . now()->format('Y') . '-' . str_pad((string) $next, 4, '0', STR_PAD_LEFT),
+                'evaluation_number' => ProcurementVendorEvaluation::nextNumber(),
                 'supplier_id' => $supplier->id, 'evaluation_date' => $data['evaluation_date'] ?? now()->toDateString(),
                 'ratings' => $ratings, 'grand_total' => $total, 'percentage' => $percentage,
                 'outcome' => $outcome, 'notes' => $data['notes'] ?? null, 'prepared_by' => auth()->id(),
@@ -294,7 +305,7 @@ class ProcurementRegistryController extends Controller
                 'improvement_requested_at' => $needsImprovement ? now() : null,
                 'improvement_due_at' => $needsImprovement ? now()->addDays(30) : null,
             ]);
-            return response()->json(['success' => true, 'data' => $evaluation->load('preparer:id,name,e_signature')], 201);
+            return response()->json(['success' => true, 'data' => $evaluation->load('preparer:id,name,role')], 201);
         });
     }
 
