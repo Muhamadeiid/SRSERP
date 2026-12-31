@@ -270,15 +270,22 @@ class ProcurementRegistryController extends Controller
     public function evaluationSuggestion(ProcurementSupplier $supplier): JsonResponse
     {
         if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can evaluate suppliers'], 403);
-        return response()->json(['success' => true, 'data' => \App\Services\VendorScorecard::for($supplier) + ['blocked' => $this->evaluationBlocked($supplier)]]);
+        return response()->json(['success' => true, 'data' => \App\Services\VendorScorecard::for($supplier) + [
+            'blocked' => $this->evaluationBlocked($supplier), 'next_number' => ProcurementVendorEvaluation::nextNumber(),
+        ]]);
     }
 
     public function evaluateSupplier(Request $request, ProcurementSupplier $supplier): JsonResponse
     {
         if (!$this->canManage()) return response()->json(['message' => 'Only Procurement can evaluate suppliers'], 403);
-        $rules = ['evaluation_date' => 'nullable|date', 'notes' => 'nullable|string|max:2000'];
+        // The number can be typed to follow the paper forms; the next ones go on from it.
+        $rules = ['evaluation_date' => 'nullable|date', 'notes' => 'nullable|string|max:2000',
+            'evaluation_number' => ['nullable', 'regex:/^VEF-EG1-\d{3,6}$/', 'unique:procurement_vendor_evaluations,evaluation_number']];
         foreach (self::RATING_KEYS as $key) $rules["ratings.{$key}"] = 'required|integer|between:1,5';
-        $data = $request->validate($rules);
+        $data = $request->validate($rules, [
+            'evaluation_number.regex' => 'Write the VE number like VEF-EG1-006',
+            'evaluation_number.unique' => 'This VE number is already used',
+        ]);
         if ($blocked = $this->evaluationBlocked($supplier)) return response()->json(['message' => $blocked], 422);
         $ratings = $data['ratings'];
         $total = array_sum($ratings);
@@ -292,7 +299,7 @@ class ProcurementRegistryController extends Controller
 
         return DB::transaction(function () use ($supplier, $data, $ratings, $total, $percentage, $outcome) {
             $evaluation = ProcurementVendorEvaluation::create([
-                'evaluation_number' => ProcurementVendorEvaluation::nextNumber(),
+                'evaluation_number' => $data['evaluation_number'] ?? ProcurementVendorEvaluation::nextNumber(),
                 'supplier_id' => $supplier->id, 'evaluation_date' => $data['evaluation_date'] ?? now()->toDateString(),
                 'ratings' => $ratings, 'grand_total' => $total, 'percentage' => $percentage,
                 'outcome' => $outcome, 'notes' => $data['notes'] ?? null, 'prepared_by' => auth()->id(),

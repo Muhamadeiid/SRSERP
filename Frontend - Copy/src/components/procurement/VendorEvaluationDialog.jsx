@@ -10,6 +10,7 @@ export default function VendorEvaluationDialog({ supplier, onClose, onSaved }) {
   const [ratings, setRatings] = useState({})
   const [suggestion, setSuggestion] = useState(null)
   const [notes, setNotes] = useState('')
+  const [number, setNumber] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -18,6 +19,7 @@ export default function VendorEvaluationDialog({ supplier, onClose, onSaved }) {
     getEvaluationSuggestion(supplier.id).then(({ data }) => {
       if (!active) return
       setSuggestion(data)
+      setNumber(data.next_number)
       const measured = Object.fromEntries(Object.entries(data.scores).filter(([, s]) => s.score).map(([key, s]) => [key, s.score]))
       setRatings(chosen => ({ ...measured, ...chosen }))
     }).catch(e => { if (active) { setSuggestion({ scores: {} }); setError(e.message) } })
@@ -29,7 +31,11 @@ export default function VendorEvaluationDialog({ supplier, onClose, onSaved }) {
     e.preventDefault()
     setBusy(true); setError('')
     try {
-      const res = await evaluateSupplier(supplier.id, { ratings, notes })
+      const res = await evaluateSupplier(supplier.id, {
+        ratings, notes,
+        // Left as suggested, the server gives the next free number.
+        ...(number.trim() && number.trim() !== suggestion.next_number ? { evaluation_number: number.trim().toUpperCase() } : {}),
+      })
       await onSaved(res.data)
     } catch (err) { setError(err.message); setBusy(false) }
   }
@@ -67,6 +73,15 @@ export default function VendorEvaluationDialog({ supplier, onClose, onSaved }) {
             })}
           </div>
         )}
+        <p className="rounded-xl bg-neutral-50 px-4 py-3 text-[11px] leading-relaxed text-neutral-500">
+          <b>5</b> Excellent · <b>4</b> Good · <b>3</b> Acceptable · <b>2</b> Needs improvement · <b>1</b> Unacceptable.
+          {' '}Quotation response, delivery, quality and EHS: 98% and above = 5, 95% = 4, 90% = 3, 85% = 2, lower = 1.
+          {' '}Price above the cheapest other offer: none = 5, up to 5% = 4, 10% = 3, 20% = 2, more = 1.
+        </p>
+        <label className="flex flex-wrap items-center gap-3 text-xs font-bold text-neutral-500">VE Number
+          <input value={number} onChange={e => setNumber(e.target.value)} placeholder="VEF-EG1-006" className="w-44 rounded-lg border px-3 py-2 font-mono font-normal text-secondary-700" />
+          <span className="font-normal text-neutral-400">Change it to follow the paper forms; the next evaluations continue from it.</span>
+        </label>
         <textarea value={notes} maxLength={2000} onChange={e => setNotes(e.target.value)} placeholder="Notes" className="w-full rounded-xl border p-3 text-sm" />
         {suggestion?.blocked && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">{suggestion.blocked}, so this cannot be saved now.</p>}
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}

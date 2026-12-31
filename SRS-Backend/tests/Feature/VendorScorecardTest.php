@@ -35,7 +35,7 @@ class VendorScorecardTest extends TestCase
         $vendor = $this->supplier();
         $other = $this->supplier();
         $name = 'Test item ' . Str::random(8);
-        // Answered in 9 days, 10% above the other vendor.
+        // Answered in 9 days (target 7), 10% above the other vendor.
         $quote = $this->quote($vendor, $name, 110, today()->subDays(49), today()->subDays(40));
         $this->quote($other, $name, 100, today()->subDays(45), today()->subDays(44));
 
@@ -57,12 +57,15 @@ class VendorScorecardTest extends TestCase
         ]);
 
         $scores = $this->suggestion($vendor);
-        $this->assertSame(['c01' => 4, 'c02' => 4, 'c03' => 1, 'c06' => 3, 'c10' => 5], array_map(fn ($s) => $s['score'], array_filter($scores, fn ($s) => $s['source'] === 'records')));
+        $this->assertSame(['c01' => 1, 'c02' => 1, 'c03' => 3, 'c06' => 3, 'c10' => 5], array_map(fn ($s) => $s['score'], array_filter($scores, fn ($s) => $s['source'] === 'records')));
         $this->assertStringContainsString('1 of 2', $scores['c03']['basis']);
 
         // An open PO past its due date counts as late.
         $po->update(['status' => 'issued']);
         $this->assertSame(1, $this->suggestion($vendor)['c02']['score']);
+        // Inside the quoted lead time it is on time.
+        $po->update(['status' => 'completed', 'dispatched_at' => today()->subDays(25)]);
+        $this->assertSame(5, $this->suggestion($vendor)['c02']['score']);
 
         // Records from before the last evaluation are not counted twice.
         $vendor->update(['last_evaluated_at' => now()]);
@@ -88,6 +91,21 @@ class VendorScorecardTest extends TestCase
         $number = $this->postJson($url, ['ratings' => $ratings])->assertCreated()->json('data.evaluation_number');
         $this->assertMatchesRegularExpression('/^VEF-EG1-\d{3}$/', $number);
         $this->assertGreaterThan(5, (int) substr($number, -3));
+
+        // A typed number is kept, cannot repeat, and the next one follows it.
+        $second = $this->supplier();
+        $second->update(['successful_deliveries' => 3]);
+        $other = "/api/procurement/suppliers/{$second->id}/evaluations";
+        $this->postJson($other, ['ratings' => $ratings, 'evaluation_number' => $number])->assertStatus(422);
+        $this->postJson($other, ['ratings' => $ratings, 'evaluation_number' => '12'])->assertStatus(422);
+        $this->postJson($other, ['ratings' => $ratings, 'evaluation_number' => 'VEF-EG1-900'])->assertCreated()
+            ->assertJsonPath('data.evaluation_number', 'VEF-EG1-900');
+        $this->getJson("/api/procurement/suppliers/{$second->id}/evaluation-suggestion")->assertJsonPath('data.next_number', 'VEF-EG1-901');
+
+        // Two on the same day: the later one is the current one.
+        $second->update(['next_evaluation_at' => now()]);
+        $this->postJson($other, ['ratings' => $ratings])->assertCreated()->assertJsonPath('data.evaluation_number', 'VEF-EG1-901');
+        $this->assertSame('VEF-EG1-901', $second->fresh()->evaluations->first()->evaluation_number);
 
         $scores = $this->suggestion($vendor);
         $this->assertSame([5, 'last'], [$scores['c03']['score'], $scores['c03']['source']]);

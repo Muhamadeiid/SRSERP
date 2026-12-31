@@ -25,5 +25,5 @@ class ProcurementSupplier extends Model
     ];
 
     public function preparer() { return $this->belongsTo(User::class, 'prepared_by'); }
-    public function evaluations() { return $this->hasMany(ProcurementVendorEvaluation::class, 'supplier_id')->latest('evaluation_date'); }
+    public function evaluations() { return $this->hasMany(ProcurementVendorEvaluation::class, 'supplier_id')->latest('evaluation_date')->latest('id'); }
 }

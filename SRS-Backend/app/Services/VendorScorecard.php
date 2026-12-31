@@ -24,11 +24,16 @@ use Illuminate\Support\Collection;
  */
 class VendorScorecard
 {
-    /** Highest value for 5, 4, 3 and 2; anything above is 1. */
-    private const QUOTE_DAYS = [7, 10, 14, 21];
-    private const LATE_DAYS = [0, 3, 7, 14];
-    private const BAD_PERCENT = [0, 2, 5, 10];
-    private const PRICE_OVER_PERCENT = [0, 5, 15, 30];
+    /**
+     * Lowest success rate (%) for 5, 4, 3 and 2; anything lower is 1. The 98/95/90
+     * steps are the ones common in supplier scorecards (2026-12-31); no standard
+     * fixes them, ISO 9001 8.4 only asks for defined criteria.
+     */
+    private const RATE_BANDS = [98, 95, 90, 85];
+    /** Highest price above the cheapest other offer (%) for 5, 4, 3 and 2. */
+    private const PRICE_OVER_PERCENT = [0, 5, 10, 20];
+    /** Quotation response target of the F09 control sheet. */
+    private const QUOTE_TARGET_DAYS = 7;
 
     /** F01 answers that speak for a criterion. Quality (C-03) has none. */
     private const ASSESSMENT = [
@@ -100,15 +105,27 @@ class VendorScorecard
         return $measured + ['source' => null];
     }
 
-    private static function score(float $value, array $limits): int
+    /**
+     * Score of a success rate. A single miss never scores below 3: with a few
+     * records one late delivery would otherwise read as a failing vendor.
+     */
+    private static function rateScore(int $good, int $total): int
     {
-        foreach ($limits as $i => $limit) {
-            if ($value <= $limit + 0.0001) {
-                return 5 - $i;
+        $rate = $good / $total * 100;
+        $score = 1;
+        foreach (self::RATE_BANDS as $i => $limit) {
+            if ($rate >= $limit - 0.0001) {
+                $score = 5 - $i;
+                break;
             }
         }
 
-        return 1;
+        return $total > 1 && $total - $good === 1 ? max(3, $score) : $score;
+    }
+
+    private static function percent(int $good, int $total): string
+    {
+        return round($good / $total * 100, 1) . '%';
     }
 
     private static function result(?int $score, string $basis): array
@@ -133,8 +150,10 @@ class VendorScorecard
             return self::result(null, 'No quotation with a request and a received date');
         }
         $average = round($days->avg(), 1);
+        $inTime = $days->filter(fn ($d) => $d <= self::QUOTE_TARGET_DAYS)->count();
 
-        return self::result(self::score($average, self::QUOTE_DAYS), "{$average} days on average over {$days->count()} quotation(s)");
+        return self::result(self::rateScore($inTime, $days->count()),
+            self::percent($inTime, $days->count()) . " within " . self::QUOTE_TARGET_DAYS . " days ({$inTime} of {$days->count()} quotation(s), {$average} days on average)");
     }
 
     /** Last delivery of each PO against its dispatch date + the quoted lead time. */
@@ -166,7 +185,8 @@ class VendorScorecard
         $average = round($late->avg(), 1);
         $onTime = $late->filter(fn ($d) => $d <= 0)->count();
 
-        return self::result(self::score($average, self::LATE_DAYS), "{$onTime} of {$late->count()} PO(s) on time, {$average} days late on average");
+        return self::result(self::rateScore($onTime, $late->count()),
+            self::percent($onTime, $late->count()) . " on time ({$onTime} of {$late->count()} PO(s), {$average} days late on average)");
     }
 
     /** Refused delivery lines and non-compliant IGI lines. @return array{0: array, 1: array} */
@@ -198,16 +218,15 @@ class VendorScorecard
                 : $igis[$line->igi_id]->status === 'rejected';
             $bad += $isBad ? 1 : 0;
         }
-        $percent = fn (int $part, int $whole) => round($part / $whole * 100, 1);
         $quality = $total === 0
             ? self::result(null, 'No inspected goods yet')
-            : self::result(self::score($percent($bad, $total), self::BAD_PERCENT), "{$bad} of {$total} received line(s) rejected");
+            : self::result(self::rateScore($total - $bad, $total), self::percent($total - $bad, $total) . " accepted ({$bad} of {$total} received line(s) rejected)");
 
         $checked = $lines->filter(fn ($line) => $line->compliant_ehs !== null);
         $failed = $checked->filter(fn ($line) => ! $line->compliant_ehs)->count();
         $ehs = $checked->isEmpty()
             ? self::result(null, 'No goods with an EHS check in the IGI')
-            : self::result(self::score($percent($failed, $checked->count()), self::BAD_PERCENT), "{$failed} of {$checked->count()} inspected line(s) not EHS compliant");
+            : self::result(self::rateScore($checked->count() - $failed, $checked->count()), self::percent($checked->count() - $failed, $checked->count()) . " EHS compliant ({$checked->count()} inspected line(s))");
 
         return [$quality, $ehs];
     }
@@ -245,8 +264,15 @@ class VendorScorecard
             return self::result(null, 'No other vendor offered the same item to compare with');
         }
         $average = round($over->avg(), 1);
+        $score = 1;
+        foreach (self::PRICE_OVER_PERCENT as $i => $limit) {
+            if ($average <= $limit) {
+                $score = 5 - $i;
+                break;
+            }
+        }
         $words = $average > 0 ? "{$average}% above" : (abs($average) . '% below');
 
-        return self::result(self::score($average, self::PRICE_OVER_PERCENT), "{$words} the cheapest other offer over {$over->count()} price(s)");
+        return self::result($score, "{$words} the cheapest other offer over {$over->count()} price(s)");
     }
 }
