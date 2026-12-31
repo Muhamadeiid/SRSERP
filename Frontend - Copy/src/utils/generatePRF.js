@@ -426,11 +426,13 @@ async function fillApprovals(tbl, prf, images) {
   const ehs   = approved('ehs_manager', 'ehs')
   const depot = approved('depot_manager')
 
+  const approverName = a => (a?.on_behalf ? 'Approved by Depot Manager' : a?.approver?.name)
+
   // Requester → Procurement Specialist → EHS Manager → Depot Manager
   const slots = [
     { sig: prf?.requester?.e_signature, name: prf?.requester?.name },
-    { sig: proc?.approver?.e_signature,  name: proc?.approver?.name },
-    { sig: ehs?.approver?.e_signature,   name: ehs?.approver?.name },
+    { sig: proc?.approver?.e_signature,  name: approverName(proc) },
+    { sig: ehs?.approver?.e_signature,   name: approverName(ehs) },
     { sig: depot?.approver?.e_signature, name: depot?.approver?.name },
   ]
   const cells = kids(kids(tbl, 'tr')[2], 'tc')

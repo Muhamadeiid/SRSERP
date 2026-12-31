@@ -171,10 +171,12 @@ class PrfController extends Controller
         \App\Services\ApproverSignatures::fill(collect([$prf->requester])->merge($signedApprovers));
 
         // Material Controller approval is an audit decision only. It must never
-        // attach or expose an e-signature in the PRF approval flow.
+        // attach or expose an e-signature in the PRF approval flow. The same goes
+        // for a stage the Depot Manager approved in someone's place. The approver is
+        // copied because one person can hold several stages of the same PRF.
         $prf->approvals
-            ->where('role', 'material_controller')
-            ->each(fn ($approval) => $approval->approver?->setAttribute('e_signature', null));
+            ->filter(fn ($approval) => $approval->approver && ($approval->role === 'material_controller' || $approval->on_behalf))
+            ->each(fn ($approval) => $approval->setRelation('approver', (clone $approval->approver)->setAttribute('e_signature', null)));
 
         return response()->json(['success' => true, 'data' => $prf]);
     }
@@ -693,6 +695,28 @@ class PrfController extends Controller
                 ], 422);
             }
 
+            // The Depot Manager's approval is final at any stage: the approvers who
+            // have not acted yet count as approved, with a note that says so (2026-12-31).
+            $comment = $request->input('comment');
+            if ($lockedPrf->status !== 'pending_depot' && $this->canApproveEarly($user)) {
+                $labels = [];
+                while ($lockedPrf->status !== 'pending_depot') {
+                    PrfApproval::create([
+                        'prf_id'      => $lockedPrf->id,
+                        'role'        => $stage['role'],
+                        'action'      => 'approved',
+                        'on_behalf'   => true,
+                        'approver_id' => $user->id,
+                        'acted_at'    => now(),
+                    ]);
+                    $labels[] = $stage['label'];
+                    $lockedPrf->status = $stage['next'];
+                    $stage = self::PIPELINE[$lockedPrf->status];
+                }
+                $comment = trim($comment . "\nThis request was approved by the Depot Manager before the approval of: "
+                    . implode(', ', $labels) . '.');
+            }
+
             if (!$this->userCanActInStage($user, $stage)) {
                 return response()->json([
                     'success' => false,
@@ -705,7 +729,7 @@ class PrfController extends Controller
                 'role'        => $stage['role'],
                 'action'      => 'approved',
                 'approver_id' => $user->id,
-                'comment'     => $request->input('comment'),
+                'comment'     => $comment,
                 'acted_at'    => now(),
             ]);
 
@@ -939,6 +963,11 @@ class PrfController extends Controller
     // ─────────────────────────────────────────────────────────────
     //  Internal helpers
     // ─────────────────────────────────────────────────────────────
+    private function canApproveEarly(User $user): bool
+    {
+        return $user->role === 'depot_manager' && $user->hasPermission('prf.approve_depot');
+    }
+
     private function userCanActInStage(User $user, array $stage): bool
     {
         if ($user->isAdmin()) return true;

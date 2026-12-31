@@ -104,6 +104,44 @@ class PrfApprovalWorkflowTest extends TestCase
         $this->assertSame(4, PrfApproval::where('prf_id', $prfId)->count());
     }
 
+    public function test_depot_manager_approval_counts_for_the_stages_before_it(): void
+    {
+        $requester = $this->user('staff');
+        $materialController = $this->user('material_controller');
+        $depot = $this->user('depot_manager');
+        $depot->update(['e_signature' => 'data:image/png;base64,depot']);
+
+        Sanctum::actingAs($requester);
+        $prfId = $this->postJson('/api/procurement/prfs', [
+            'date' => now()->toDateString(), 'delivery_location' => 'Kozzika', 'material_category' => ['Consumables'],
+            'items' => [['description' => 'Early approval item', 'quantity' => 1, 'unit' => 'pcs']],
+        ])->assertCreated()->json('data.id');
+
+        Sanctum::actingAs($materialController);
+        $this->postJson("/api/procurement/prfs/{$prfId}/approve")->assertOk();
+
+        // Procurement and EHS have not acted yet.
+        Sanctum::actingAs($depot);
+        $this->postJson("/api/procurement/prfs/{$prfId}/approve", ['comment' => 'Urgent'])
+            ->assertOk()->assertJsonPath('data.status', 'approved');
+        $prf = Prf::with('approvals')->findOrFail($prfId);
+        $this->assertNotNull($prf->prf_number);
+        $by = $prf->approvals->keyBy('role');
+        $this->assertCount(4, $by);
+        $this->assertFalse($by['material_controller']->on_behalf);
+        $this->assertTrue($by['procurement']->on_behalf);
+        $this->assertTrue($by['ehs_manager']->on_behalf);
+        $this->assertFalse($by['depot_manager']->on_behalf);
+        $this->assertSame("Urgent\nThis request was approved by the Depot Manager before the approval of: Procurement, EHS Manager.",
+            $by['depot_manager']->comment);
+
+        // The Depot Manager's signature is on their own stage only.
+        $shown = collect($this->getJson("/api/procurement/prfs/{$prfId}")->assertOk()->json('data.approvals'))->keyBy('role');
+        $this->assertNull($shown['procurement']['approver']['e_signature']);
+        $this->assertNull($shown['ehs_manager']['approver']['e_signature']);
+        $this->assertSame('data:image/png;base64,depot', $shown['depot_manager']['approver']['e_signature']);
+    }
+
     public function test_requester_can_edit_or_cancel_only_before_the_first_approval(): void
     {
         $requester = $this->user('staff');

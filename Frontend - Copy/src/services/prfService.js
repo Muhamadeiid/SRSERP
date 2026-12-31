@@ -107,6 +107,12 @@ export const STATUS_TO_ROLE = {
   pending_depot:       'depot_manager',
 }
 
+// The Depot Manager can approve before the earlier stages; they then count as approved.
+export function canApproveEarly(user, status) {
+  return user?.role === 'depot_manager' && !!STATUS_TO_ROLE[status] && status !== 'pending_depot'
+    && Array.isArray(user.permissions) && user.permissions.includes('prf.approve_depot')
+}
+
 // Whether the given user can approve/reject the current stage
 export function canActOnStage(user, status) {
   if (!user || !STATUS_TO_ROLE[status]) return false

@@ -8,7 +8,7 @@ import {
 import {
   getPrf, approvePrf, rejectPrf, reschedulePrf, updatePrfNumber, cancelPrf, deletePrf, completePrf, closePrf, reopenPrf,
   updatePrfEhsRequirements, PRF_COMPLETE_ROLES,
-  PRF_STATUS_LABELS, PRF_STATUS_STYLES, MATERIAL_CATEGORIES, canActOnStage, cleanPrfNumber,
+  PRF_STATUS_LABELS, PRF_STATUS_STYLES, MATERIAL_CATEGORIES, STATUS_TO_ROLE, canActOnStage, canApproveEarly, cleanPrfNumber,
 } from '../services/prfService'
 import { getQuotations, getSuppliers } from '../services/procurementRegistryService'
 import QuotationsPanel from '../components/procurement/QuotationsPanel'
@@ -66,6 +66,7 @@ export default function PrfDetail() {
   useEffect(() => { load() }, [load])
 
   const canAct           = prf && canActOnStage(user, prf.status)
+  const approvesEarly    = !!prf && canApproveEarly(user, prf.status)
   const isApproved       = prf?.status === 'approved'
   const isCompleted      = prf?.status === 'completed'
   const isClosed         = prf?.status === 'closed'
@@ -115,7 +116,13 @@ export default function PrfDetail() {
     return acc
   }, {})
 
+  const stageOrder = ['pending_material', 'pending_procurement', 'pending_ehs']
+  const skippedStages = approvesEarly
+    ? stageOrder.slice(stageOrder.indexOf(prf.status)).map(s => STAGE_LABEL[STATUS_TO_ROLE[s]]).join(', ')
+    : ''
+
   const handleApprove = async () => {
+    if (approvesEarly && !window.confirm(`Approve this PRF now? It will be fully approved before: ${skippedStages}.`)) return
     setBusy(true)
     try {
       await approvePrf(id, comment)
@@ -569,6 +576,7 @@ export default function PrfDetail() {
           />
           <ApprovalBox
             label="Material Controller"
+            onBehalf={approvalsByRole.material_controller?.on_behalf}
             done={!!approvalsByRole.material_controller}
             current={prf.status === 'pending_material'}
             rejected={prf.status === 'rejected' && !approvalsByRole.material_controller}
@@ -576,6 +584,7 @@ export default function PrfDetail() {
           />
           <ApprovalBox
             label="Procurement"
+            onBehalf={approvalsByRole.procurement?.on_behalf}
             name={approvalsByRole.procurement?.approver?.name}
             date={approvalsByRole.procurement?.acted_at}
             sig={approvalsByRole.procurement?.approver?.e_signature}
@@ -585,6 +594,7 @@ export default function PrfDetail() {
           />
           <ApprovalBox
             label="EHS Manager"
+            onBehalf={(approvalsByRole.ehs_manager ?? approvalsByRole.ehs)?.on_behalf}
             name={(approvalsByRole.ehs_manager ?? approvalsByRole.ehs)?.approver?.name}
             date={(approvalsByRole.ehs_manager ?? approvalsByRole.ehs)?.acted_at}
             sig={(approvalsByRole.ehs_manager ?? approvalsByRole.ehs)?.approver?.e_signature}
@@ -645,7 +655,7 @@ export default function PrfDetail() {
                   <p className="text-xs font-bold text-secondary-700">
                     {a.role === 'material_controller' ? 'Material Controller' : a.approver?.name} <span className="font-normal text-neutral-400">· {STAGE_LABEL[a.role]}</span>
                   </p>
-                  <p className="text-xs text-neutral-600 mt-0.5">{a.comment}</p>
+                  <p className="text-xs text-neutral-600 mt-0.5 whitespace-pre-line">{a.comment}</p>
                   <p className="text-[10px] text-neutral-400 mt-1">{fmtShort(a.acted_at)}</p>
                 </div>
               </div>
@@ -655,24 +665,25 @@ export default function PrfDetail() {
       )}
 
       {/* Action panel — only when current user can act */}
-      {canAct && (
+      {(canAct || approvesEarly) && (
         <div className="bg-white rounded-2xl border-2 border-primary/30 shadow-sm p-4 space-y-3">
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-primary" />
-            <p className="text-sm font-bold text-secondary-700">Awaiting your decision</p>
+            <p className="text-sm font-bold text-secondary-700">{approvesEarly ? 'Approve before the earlier stages' : 'Awaiting your decision'}</p>
           </div>
+          {approvesEarly && <p className="text-xs text-neutral-500">Still waiting for: {skippedStages}. Your approval counts for them too, and a comment on this PRF says so.</p>}
           <textarea value={comment} onChange={e => setComment(e.target.value)} rows={3}
-            placeholder="Add a comment (required for rejection, optional for approval)…"
+            placeholder={canAct ? 'Add a comment (required for rejection, optional for approval)…' : 'Add a comment (optional)…'}
             className="w-full px-3 py-2 text-sm border border-neutral-200 rounded-lg outline-none focus:border-primary resize-none" />
           <div className="flex items-center justify-end gap-2">
-            <button onClick={() => setShowRejectModal(true)} disabled={busy}
+            {canAct && <><button onClick={() => setShowRejectModal(true)} disabled={busy}
               className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-all disabled:opacity-50">
               <XCircle className="w-3.5 h-3.5" /> Reject
             </button>
             <button onClick={() => setRescheduleDate('')} disabled={busy}
               className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-all disabled:opacity-50">
               <CalendarClock className="w-3.5 h-3.5" /> Reschedule
-            </button>
+            </button></>}
             <button onClick={handleApprove} disabled={busy}
               className="flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg transition-all disabled:opacity-50">
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle className="w-3.5 h-3.5" />}
@@ -761,7 +772,7 @@ function ActivityChanges({ changes }) {
 }
 
 // ── Approval box mini-component ──────────────────────────────────────────
-function ApprovalBox({ label, name, date, sig, done, current, rejected, noSignature = false }) {
+function ApprovalBox({ label, name, date, sig, done, current, rejected, noSignature = false, onBehalf = false }) {
   let cls       = 'border-dashed border-neutral-200 bg-neutral-50/40'
   let badgeCls  = 'text-neutral-400'
   let badgeText = 'Pending'
@@ -790,7 +801,9 @@ function ApprovalBox({ label, name, date, sig, done, current, rejected, noSignat
 
       {/* Material Controller is intentionally recorded without an e-signature. */}
       <div className="mt-2 h-14 flex items-center justify-center">
-        {noSignature && done ? (
+        {done && onBehalf ? (
+          <span className="text-[11px] font-bold text-secondary-700">Approved by Depot Manager</span>
+        ) : noSignature && done ? (
           <span className="text-[11px] font-bold text-green-600">Approved</span>
         ) : done && sig ? (
           <img src={sig} alt={`${label} signature`} className="max-h-14 max-w-full object-contain" />

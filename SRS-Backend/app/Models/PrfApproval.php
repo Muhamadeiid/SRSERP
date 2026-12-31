@@ -12,6 +12,7 @@ class PrfApproval extends Model
         'prf_id',
         'role',
         'action',
+        'on_behalf',
         'approver_id',
         'comment',
         'acted_at',
@@ -19,6 +20,7 @@ class PrfApproval extends Model
 
     protected $casts = [
         'acted_at' => 'datetime',
+        'on_behalf' => 'boolean',
     ];
 
     public function prf()
