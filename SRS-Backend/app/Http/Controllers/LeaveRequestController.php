@@ -1244,27 +1244,20 @@ class LeaveRequestController extends Controller
             'tracking_no' => null,
         ]);
 
-        if (!preg_match('/^(.*-)(\d{3,})(-\d{4})?$/', $released, $matches)) {
+        if (!preg_match('/^(.*-)(\d+)$/', $released, $matches)) {
             return;
         }
 
         $prefix = $matches[1];
         $releasedSequence = (int) $matches[2];
-        $yearSuffix = $matches[3] ?? '';
         $later = LeaveRequest::query()
             ->where('id', '!=', $cancelled->id)
-            ->where('tracking_no', 'like', $prefix . '%' . $yearSuffix)
+            ->where('tracking_no', 'like', $prefix . '%')
             ->whereNotIn('status', ['cancelled', 'rejected', 'rescheduled'])
             ->lockForUpdate()
             ->get(['id', 'tracking_no'])
-            ->map(function (LeaveRequest $request) use ($prefix, $yearSuffix) {
-                $trackingNo = (string) $request->tracking_no;
-                if (!str_starts_with($trackingNo, $prefix)) return null;
-                $tail = substr($trackingNo, strlen($prefix));
-                if ($yearSuffix !== '') {
-                    if (!str_ends_with($tail, $yearSuffix)) return null;
-                    $tail = substr($tail, 0, -strlen($yearSuffix));
-                }
+            ->map(function (LeaveRequest $request) use ($prefix) {
+                $tail = substr((string) $request->tracking_no, strlen($prefix));
 
                 return ctype_digit($tail)
                     ? ['id' => $request->id, 'sequence' => (int) $tail]
@@ -1284,7 +1277,7 @@ class LeaveRequestController extends Controller
 
         foreach ($later as $request) {
             DB::table('leave_requests')->where('id', $request['id'])->update([
-                'tracking_no' => $prefix . str_pad((string) ($request['sequence'] - 1), 3, '0', STR_PAD_LEFT) . $yearSuffix,
+                'tracking_no' => $prefix . str_pad((string) ($request['sequence'] - 1), 3, '0', STR_PAD_LEFT),
             ]);
         }
     }
@@ -1323,11 +1316,11 @@ class LeaveRequestController extends Controller
                 'required',
                 'string',
                 'max:64',
-                'regex:/^' . $typePrefix . '-[A-Z0-9]+-\d+(-\d{4})?$/',
+                'regex:/^' . $typePrefix . '-[A-Z0-9]+-\d+$/',
                 'unique:leave_requests,tracking_no,' . $leaveRequest->id,
             ],
         ], [
-            'tracking_no.regex' => "Tracking number must look like {$typePrefix}-EG1-001 or {$typePrefix}-EG1-001-2027.",
+            'tracking_no.regex' => "Tracking number must look like {$typePrefix}-EG1-001.",
             'tracking_no.unique' => 'This tracking number is already assigned to another request.',
         ]);
         if ($v->fails()) {
@@ -1552,39 +1545,51 @@ class LeaveRequestController extends Controller
     {
         $prefix = $this->trackingPrefix($leaveRequest->type, $employee);
         $year = $this->trackingYear($leaveRequest);
-        // From 2027 onward, tracking numbers include the year suffix and reset every January.
-        $useYearSuffix = $year >= 2027;
-        $yearSuffix = $useYearSuffix ? "-{$year}" : '';
+        // From 2027 onward the counter restarts every January while the number format
+        // (LRF-EG1-001 / OTR-EG1-001) stays the same. For 2026 and earlier the old
+        // non-resetting behaviour is kept so existing numbers do not reshuffle.
+        $resetByYear = $year >= 2027;
+
+        $formDateExpr = "CASE WHEN type = 'otr' THEN COALESCE(ot_date, request_date, DATE(created_at)) ELSE COALESCE(request_date, DATE(created_at)) END";
 
         $requests = LeaveRequest::query()
-            ->where(function ($query) use ($prefix, $yearSuffix, $leaveRequest, $useYearSuffix) {
-                if ($useYearSuffix) {
-                    $query->where('tracking_no', 'like', $prefix . '%' . $yearSuffix)
-                        ->orWhere('id', $leaveRequest->id);
-                } else {
-                    // 2026-and-earlier: keep the old year-less format and ignore rows that already carry a year suffix.
-                    $query->where(function ($q) use ($prefix) {
-                        $q->where('tracking_no', 'like', $prefix . '%')
-                          ->where('tracking_no', 'not like', $prefix . '%-20__');
-                    })->orWhere('id', $leaveRequest->id);
-                }
+            ->where(function ($query) use ($prefix, $leaveRequest, $resetByYear, $year, $formDateExpr) {
+                $query->where(function ($q) use ($prefix, $resetByYear, $year, $formDateExpr) {
+                    $q->where('tracking_no', 'like', $prefix . '%');
+                    if ($resetByYear) {
+                        $q->whereRaw("YEAR({$formDateExpr}) = ?", [$year]);
+                    }
+                })->orWhere('id', $leaveRequest->id);
             })
             ->whereNotIn('status', ['cancelled', 'rejected', 'rescheduled'])
-            ->orderByRaw("CASE WHEN type = 'otr' THEN COALESCE(ot_date, request_date, DATE(created_at)) ELSE COALESCE(request_date, DATE(created_at)) END ASC")
+            ->orderByRaw("{$formDateExpr} ASC")
             ->orderBy('created_at')
             ->orderBy('id')
             ->lockForUpdate()
             ->get(['id', 'tracking_no']);
 
+        // Numbers already used by rows of OTHER years with the same prefix must be
+        // skipped so the unique index on tracking_no is never violated.
+        $takenElsewhere = collect();
+        if ($resetByYear) {
+            $takenElsewhere = LeaveRequest::query()
+                ->where('tracking_no', 'like', $prefix . '%')
+                ->whereNotIn('id', $requests->pluck('id')->all())
+                ->whereNotIn('status', ['cancelled', 'rejected', 'rescheduled'])
+                ->pluck('tracking_no')
+                ->map(function ($no) use ($prefix) {
+                    $tail = substr((string) $no, strlen($prefix));
+                    return ctype_digit($tail) ? (int) $tail : null;
+                })
+                ->filter()
+                ->flip();
+        }
+
         $slots = $requests
-            ->map(function (LeaveRequest $request) use ($prefix, $yearSuffix) {
+            ->map(function (LeaveRequest $request) use ($prefix) {
                 $trackingNo = (string) $request->tracking_no;
                 if (!str_starts_with($trackingNo, $prefix)) return null;
                 $tail = substr($trackingNo, strlen($prefix));
-                if ($yearSuffix !== '') {
-                    if (!str_ends_with($tail, $yearSuffix)) return null;
-                    $tail = substr($tail, 0, -strlen($yearSuffix));
-                }
 
                 return ctype_digit($tail) ? (int) $tail : null;
             })
@@ -1595,8 +1600,12 @@ class LeaveRequestController extends Controller
 
         $next = ((int) ($slots->last() ?? 0)) + 1;
         while ($slots->count() < $requests->count()) {
+            while ($slots->contains($next) || $takenElsewhere->has($next)) {
+                $next++;
+            }
             $slots->push($next++);
         }
+        $slots = $slots->sort()->values();
 
         foreach ($requests as $request) {
             DB::table('leave_requests')->where('id', $request->id)->update([
@@ -1606,7 +1615,7 @@ class LeaveRequestController extends Controller
 
         $assigned = null;
         foreach ($requests->values() as $index => $request) {
-            $trackingNo = $prefix . str_pad((string) $slots[$index], 3, '0', STR_PAD_LEFT) . $yearSuffix;
+            $trackingNo = $prefix . str_pad((string) $slots[$index], 3, '0', STR_PAD_LEFT);
             DB::table('leave_requests')->where('id', $request->id)->update([
                 'tracking_no' => $trackingNo,
             ]);
@@ -1615,7 +1624,7 @@ class LeaveRequestController extends Controller
             }
         }
 
-        return $assigned ?? $prefix . str_pad((string) $next, 3, '0', STR_PAD_LEFT) . $yearSuffix;
+        return $assigned ?? $prefix . str_pad((string) $next, 3, '0', STR_PAD_LEFT);
     }
 
     private function trackingYear(LeaveRequest $leaveRequest): int
