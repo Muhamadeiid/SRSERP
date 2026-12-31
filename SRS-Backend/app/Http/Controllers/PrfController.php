@@ -698,6 +698,7 @@ class PrfController extends Controller
             // The Depot Manager's approval is final at any stage: the approvers who
             // have not acted yet count as approved, with a note that says so (2026-12-31).
             $comment = $request->input('comment');
+            $skipped = [];
             if ($lockedPrf->status !== 'pending_depot' && $this->canApproveEarly($user)) {
                 $labels = [];
                 while ($lockedPrf->status !== 'pending_depot') {
@@ -710,6 +711,7 @@ class PrfController extends Controller
                         'acted_at'    => now(),
                     ]);
                     $labels[] = $stage['label'];
+                    $skipped[] = $stage;
                     $lockedPrf->status = $stage['next'];
                     $stage = self::PIPELINE[$lockedPrf->status];
                 }
@@ -745,6 +747,7 @@ class PrfController extends Controller
 
             // Clear this stage's "awaiting approval" alerts, then hand over.
             Notification::resolveFor('prf_id', $lockedPrf->id);
+            $this->notifySkippedApprovers($lockedPrf, $skipped, $user);
             if (in_array($nextStatus, ['approved', 'completed', 'closed'], true)) {
                 $this->notifyRequesterFinalApproved($lockedPrf, $user);
             } else {
@@ -1120,6 +1123,25 @@ class PrfController extends Controller
             DB::table('prfs')->where('id', $candidate['id'])->update([
                 'prf_number' => TrackingNumber::format('PRF', $candidate['sequence'] - 1, $year),
             ]);
+        }
+    }
+
+    /** Tell the approvers whose turn the Depot Manager's early approval covered. */
+    private function notifySkippedApprovers(Prf $prf, array $stages, User $by): void
+    {
+        foreach ($stages as $stage) {
+            User::where('is_active', true)->where('role', '!=', 'admin')->whereKeyNot($by->id)
+                ->whereIn('role', DB::table('role_permissions')->where('permission_key', $stage['permission'])->select('role'))
+                ->pluck('id')->each(fn ($id) => Notification::notifyUser(
+                    $id,
+                    'prf_approved_early',
+                    "PRF approved before your review — {$prf->prf_number}",
+                    "{$by->name} (Depot Manager) approved this PRF before the {$stage['label']} approval. "
+                        . 'Your approval is recorded as "Approved by Depot Manager", without your signature. Please review the request.',
+                    ['prf_id' => $prf->id, 'path' => "/purchase-request/{$prf->id}"],
+                    true,
+                    ['priority' => 'warn']
+                ));
         }
     }
 

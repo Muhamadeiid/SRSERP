@@ -114,6 +114,8 @@ class PrfApprovalWorkflowTest extends TestCase
         $materialController = $this->user('material_controller');
         $depot = $this->user('depot_manager');
         $depot->update(['e_signature' => 'data:image/png;base64,depot']);
+        $procurement = $this->user('procurement');
+        $ehs = $this->user('ehs_manager');
 
         Sanctum::actingAs($requester);
         $prfId = $this->postJson('/api/procurement/prfs', [
@@ -138,6 +140,15 @@ class PrfApprovalWorkflowTest extends TestCase
         $this->assertFalse($by['depot_manager']->on_behalf);
         $this->assertSame("Urgent\nThis request was approved by the Depot Manager before the approval of: Procurement, EHS Manager.",
             $by['depot_manager']->comment);
+
+        // Those who were skipped are told; the one who approved is not.
+        foreach ([$procurement, $ehs] as $skipped) {
+            $this->assertDatabaseHas('notifications', ['user_id' => $skipped->id, 'type' => 'prf_approved_early', 'read' => false,
+                'title' => "PRF approved before your review — {$prf->prf_number}"]);
+        }
+        foreach ([$materialController, $depot, $requester] as $other) {
+            $this->assertDatabaseMissing('notifications', ['user_id' => $other->id, 'type' => 'prf_approved_early']);
+        }
 
         // The Depot Manager's signature is on their own stage only.
         $shown = collect($this->getJson("/api/procurement/prfs/{$prfId}")->assertOk()->json('data.approvals'))->keyBy('role');
