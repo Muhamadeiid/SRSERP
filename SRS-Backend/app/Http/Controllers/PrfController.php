@@ -58,6 +58,23 @@ class PrfController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = auth()->user();
+        if ($request->boolean('requester_dashboard')) {
+            $rows = Prf::where('requested_by', $user->id)
+                ->select(['id', 'prf_number', 'status', 'created_at'])
+                ->with('purchaseOrders:id,prf_id,status,approval_status,delivery_batches')
+                ->latest()->get()->map(fn (Prf $prf) => [
+                    'id' => $prf->id,
+                    'prf_number' => $prf->prf_number,
+                    'status' => $prf->status,
+                    'waiting_for_delivery' => $prf->purchaseOrders->contains('status', 'issued'),
+                    'pending_deliveries' => $prf->purchaseOrders->where('approval_status', 'approved')
+                        ->whereIn('status', ['issued', 'received'])->flatMap(fn ($po) =>
+                        collect($po->delivery_batches ?? [])->where('status', 'pending')->map(fn ($batch) => [
+                            'po_id' => $po->id, 'batch_id' => $batch['id'],
+                        ]))->values(),
+                ]);
+            return response()->json(['success' => true, 'data' => $rows]);
+        }
 
         // List views never need e-signatures or the notes attachment; those are
         // returned only by show() for the single PRF being opened or printed.
