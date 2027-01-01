@@ -13,6 +13,13 @@ class HrLeaveClassificationTest extends TestCase
 {
     use DatabaseTransactions;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Numbers follow the submission year; these tests run in the 2026 series.
+        $this->travelTo('2026-09-20 10:00:00');
+    }
+
     public function test_hr_can_change_leave_classification_while_approving(): void
     {
         $hr = User::create([
@@ -413,6 +420,35 @@ class HrLeaveClassificationTest extends TestCase
         }
     }
 
+    public function test_the_submission_date_decides_the_year_not_the_form_date(): void
+    {
+        $admin = $this->yearlyAdmin();
+        foreach ([['lrf', 'LRF'], ['otr', 'OTR']] as [$type, $code]) {
+            $this->dated($type, '2026-12-20', 'approved', "{$code}-EG1-1300");
+            $submitted2026 = $this->dated($type, '2027-01-10', 'hr_approved', null, '2026-12-31');
+            $submitted2027 = $this->dated($type, '2026-12-31', 'hr_approved', null, '2027-01-01');
+
+            foreach ([[$submitted2026, '1301'], [$submitted2027, '0001']] as [$leave, $number]) {
+                $this->actingAs($admin, 'sanctum')->postJson("/api/leave-requests/{$leave->id}/approve")
+                    ->assertOk()->assertJsonPath('data.tracking_no', "{$code}-EG1-{$number}");
+            }
+        }
+    }
+
+    public function test_the_new_year_starts_at_midnight_in_cairo(): void
+    {
+        $admin = $this->yearlyAdmin();
+        $before = $this->dated('lrf', '2026-12-31', 'hr_approved');
+        $after = $this->dated('lrf', '2027-01-01', 'hr_approved');
+        LeaveRequest::whereKey($before->id)->update(['created_at' => '2026-12-31 21:59:00']); // 23:59 in Cairo
+        LeaveRequest::whereKey($after->id)->update(['created_at' => '2026-12-31 22:30:00']);  // 00:30 in Cairo
+
+        foreach ([[$before, '001'], [$after, '0001']] as [$leave, $number]) {
+            $this->actingAs($admin, 'sanctum')->postJson("/api/leave-requests/{$leave->id}/approve")
+                ->assertOk()->assertJsonPath('data.tracking_no', "LRF-EG1-{$number}");
+        }
+    }
+
     public function test_cancelling_a_2026_request_does_not_move_2027_numbers(): void
     {
         $admin = $this->yearlyAdmin();
@@ -445,10 +481,11 @@ class HrLeaveClassificationTest extends TestCase
         $set($b, 'LRF-EG1-1005')->assertOk();
     }
 
-    public function test_2027_forms_already_numbered_from_the_old_series_move_to_the_new_one(): void
+    public function test_2027_requests_already_numbered_from_the_old_series_move_to_the_new_one(): void
     {
         $this->yearlyAdmin();
         $old = $this->dated('otr', '2026-12-31', 'approved', 'OTR-EG1-1300');
+        $ahead = $this->dated('otr', '2027-01-09', 'approved', 'OTR-EG1-1303', '2026-12-31');
         $second = $this->dated('otr', '2027-01-05', 'approved', 'OTR-EG1-1301');
         $first = $this->dated('otr', '2027-01-01', 'approved', 'OTR-EG1-1302');
         $giza = $this->dated('otr', '2027-01-01', 'approved', 'OTR-GZ-044');
@@ -457,6 +494,7 @@ class HrLeaveClassificationTest extends TestCase
         $migration->up();
         $migration->up();
 
+        $this->assertSame('OTR-EG1-1303', $ahead->fresh()->tracking_no);
         $this->assertSame(['OTR-EG1-1300', 'OTR-EG1-0001', 'OTR-EG1-0002', 'OTR-GZ-0001'],
             [$old->fresh()->tracking_no, $first->fresh()->tracking_no, $second->fresh()->tracking_no, $giza->fresh()->tracking_no]);
     }
@@ -469,11 +507,14 @@ class HrLeaveClassificationTest extends TestCase
             'password' => bcrypt('test-only'), 'role' => 'admin']);
     }
 
-    private function dated(string $type, string $date, string $status, ?string $number = null): LeaveRequest
+    private function dated(string $type, string $date, string $status, ?string $number = null, ?string $submitted = null): LeaveRequest
     {
-        return LeaveRequest::create(['type' => $type, 'employee_name' => 'Yearly Employee', 'status' => $status,
+        $leave = LeaveRequest::create(['type' => $type, 'employee_name' => 'Yearly Employee', 'status' => $status,
             'tracking_no' => $number, 'request_date' => $date] + ($type === 'otr'
                 ? ['ot_date' => $date, 'start_time' => '17:00', 'end_time' => '19:00', 'hours' => 2]
                 : ['leave_type' => 'annual', 'paid' => true, 'start_date' => $date, 'end_date' => $date, 'days' => 1]));
+        LeaveRequest::whereKey($leave->id)->update(['created_at' => ($submitted ?? $date) . ' 09:00:00']);
+
+        return $leave->fresh();
     }
 }

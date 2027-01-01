@@ -303,6 +303,7 @@ class LeaveRequestCancellationWorkflowTest extends TestCase
 
     public function test_final_cancellation_reuses_the_number_without_restarting_a_four_digit_series(): void
     {
+        $this->travelTo('2026-12-01 10:00:00');
         [$employee, $depot] = $this->users();
         $prefix = 'LRF-GZ' . Str::upper(Str::random(6)) . '-';
 
@@ -314,7 +315,6 @@ class LeaveRequestCancellationWorkflowTest extends TestCase
                 'type' => 'lrf',
                 'leave_type' => 'annual',
                 'paid' => true,
-                'request_date' => '2026-12-01',
                 'start_date' => now()->addDays($sequence)->toDateString(),
                 'end_date' => now()->addDays($sequence)->toDateString(),
                 'days' => 1,

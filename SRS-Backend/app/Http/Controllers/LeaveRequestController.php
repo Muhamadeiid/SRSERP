@@ -24,7 +24,7 @@ class LeaveRequestController extends Controller
 {
     private const YEARLY_TRACKING_FROM = 2027;
 
-    /** The date written on the form: it decides the year and order of tracking numbers. */
+    /** The date written on the form: it orders the tracking numbers inside a series. */
     private const FORM_DATE_SQL = "(CASE WHEN type = 'otr' THEN COALESCE(ot_date, request_date, DATE(created_at)) ELSE COALESCE(request_date, DATE(created_at)) END)";
 
     /** Filled by index() so the per-row manager checks need no query each. */
@@ -709,7 +709,7 @@ class LeaveRequestController extends Controller
             $employee = $locked->employee_id
                 ? Employee::withTrashed()->find($locked->employee_id)
                 : null;
-            // The corrected form date decides the year and place in the sequence.
+            // The corrected form date decides the place in the sequence.
             $locked->update($changes);
             $trackingNo = $this->assignTrackingNoByFormDate($locked, $employee);
 
@@ -1627,16 +1627,24 @@ class LeaveRequestController extends Controller
 
     /**
      * From 2027 each year has its own series starting at 0001 (decision of
-     * 2027-01-01). Everything dated before that stays one continuous series.
+     * 2027-01-01). Everything submitted before that stays one continuous series.
      */
     private function scopeTrackingSeries($query, int $year): void
     {
         if ($year >= self::YEARLY_TRACKING_FROM) {
-            $query->whereRaw(self::FORM_DATE_SQL . ' >= ?', ["{$year}-01-01"])
-                ->whereRaw(self::FORM_DATE_SQL . ' < ?', [($year + 1) . '-01-01']);
+            $query->where('created_at', '>=', $this->trackingYearStart($year))
+                ->where('created_at', '<', $this->trackingYearStart($year + 1));
         } else {
-            $query->whereRaw(self::FORM_DATE_SQL . ' < ?', [self::YEARLY_TRACKING_FROM . '-01-01']);
+            $query->where(fn ($q) => $q->whereNull('created_at')
+                ->orWhere('created_at', '<', $this->trackingYearStart(self::YEARLY_TRACKING_FROM)));
         }
+    }
+
+    /** Midnight of 1 January in Cairo, in the timezone the database stores (UTC). */
+    private function trackingYearStart(int $year): string
+    {
+        return \Illuminate\Support\Carbon::create($year, 1, 1, 0, 0, 0, config('srs.local_timezone'))
+            ->setTimezone(config('app.timezone'))->toDateTimeString();
     }
 
     private function formatTrackingNo(string $prefix, int $sequence, int $year): string
@@ -1646,16 +1654,10 @@ class LeaveRequestController extends Controller
         return $prefix . str_pad((string) $sequence, $digits, '0', STR_PAD_LEFT);
     }
 
+    /** The year the request was submitted in, whatever date is written on the form. */
     private function trackingYear(LeaveRequest $leaveRequest): int
     {
-        $raw = $leaveRequest->type === 'otr'
-            ? ($leaveRequest->ot_date ?? $leaveRequest->request_date ?? $leaveRequest->created_at)
-            : ($leaveRequest->request_date ?? $leaveRequest->created_at);
-        try {
-            return (int) \Illuminate\Support\Carbon::parse($raw ?? now())->format('Y');
-        } catch (\Throwable $e) {
-            return (int) now()->format('Y');
-        }
+        return (int) ($leaveRequest->created_at ?? now())->copy()->setTimezone(config('srs.local_timezone'))->format('Y');
     }
 
     private function trackingPrefix(string $type, ?Employee $employee = null): string

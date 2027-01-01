@@ -39,10 +39,10 @@ function trackingKey(s) {
     .replace(/(\d+)/g, (_, d) => d.padStart(6, '0'))
 }
 
-// Numbers restart at 0001 every year from 2027; older ones are one series.
+// Numbers restart at 0001 every year from 2027, by submission date; older ones are one series.
 function seriesYear(r) {
-  const date = (r.type === 'otr' ? r.ot_date : null) || r.request_date || r.created_at || ''
-  return Math.max(2026, Number(String(date).slice(0, 4)) || 2026)
+  const year = r.created_at ? new Date(r.created_at).getFullYear() : 0
+  return Math.max(2026, year || 2026)
 }
 
 const TYPE_TABS = [
