@@ -85,6 +85,7 @@ class HrLeaveClassificationTest extends TestCase
         $leave = LeaveRequest::create([
             'employee_name' => 'Leave Employee',
             'type' => 'lrf',
+            'request_date' => '2026-10-01',
             'leave_type' => 'annual',
             'paid' => true,
             'start_date' => '2026-09-28',
@@ -95,6 +96,7 @@ class HrLeaveClassificationTest extends TestCase
         $overtime = LeaveRequest::create([
             'employee_name' => 'Overtime Employee',
             'type' => 'otr',
+            'request_date' => '2026-10-01',
             'ot_date' => '2026-09-28',
             'start_time' => '17:00',
             'end_time' => '19:00',
@@ -154,6 +156,7 @@ class HrLeaveClassificationTest extends TestCase
             'type' => 'lrf',
             'leave_type' => 'annual',
             'paid' => true,
+            'request_date' => '2026-10-01',
             'start_date' => '2026-10-01',
             'end_date' => '2026-10-01',
             'days' => 1,
@@ -171,6 +174,7 @@ class HrLeaveClassificationTest extends TestCase
             'type' => 'lrf',
             'leave_type' => 'annual',
             'paid' => true,
+            'request_date' => '2026-10-15',
             'start_date' => '2026-10-15',
             'end_date' => '2026-10-15',
             'days' => 1,
@@ -387,5 +391,89 @@ class HrLeaveClassificationTest extends TestCase
             ->assertJsonPath('data.tracking_no', 'OTR-EG1-007');
 
         $this->assertSame('OTR-EG1-008', $later->fresh()->tracking_no);
+    }
+
+    public function test_numbers_restart_at_0001_in_2027_for_leave_and_overtime(): void
+    {
+        $admin = $this->yearlyAdmin();
+        foreach ([['lrf', 'LRF'], ['otr', 'OTR']] as [$type, $code]) {
+            $old = $this->dated($type, '2026-12-30', 'approved', "{$code}-EG1-001");
+            $this->dated($type, '2026-12-31', 'approved', "{$code}-EG1-1300");
+
+            $first = $this->dated($type, '2027-01-03', 'hr_approved');
+            $second = $this->dated($type, '2027-01-04', 'hr_approved');
+            $late2026 = $this->dated($type, '2026-12-31', 'hr_approved');
+            $next2028 = $this->dated($type, '2028-01-02', 'hr_approved');
+
+            foreach ([[$first, '0001'], [$second, '0002'], [$late2026, '1301'], [$next2028, '0001']] as [$leave, $number]) {
+                $this->actingAs($admin, 'sanctum')->postJson("/api/leave-requests/{$leave->id}/approve")
+                    ->assertOk()->assertJsonPath('data.tracking_no', "{$code}-EG1-{$number}");
+            }
+            $this->assertSame("{$code}-EG1-001", $old->fresh()->tracking_no);
+        }
+    }
+
+    public function test_cancelling_a_2026_request_does_not_move_2027_numbers(): void
+    {
+        $admin = $this->yearlyAdmin();
+        $old = $this->dated('lrf', '2026-12-01', 'approved', 'LRF-EG1-001');
+        $later = $this->dated('lrf', '2026-12-02', 'approved', 'LRF-EG1-002');
+        $one = $this->dated('lrf', '2027-01-02', 'approved', 'LRF-EG1-0001');
+        $two = $this->dated('lrf', '2027-01-03', 'approved', 'LRF-EG1-0002');
+        $three = $this->dated('lrf', '2027-01-04', 'approved', 'LRF-EG1-0003');
+
+        $this->actingAs($admin, 'sanctum')->postJson("/api/leave-requests/{$old->id}/cancel-approved", ['reason' => 'Approved in error'])->assertOk();
+        $this->assertSame(['LRF-EG1-001', 'LRF-EG1-0001', 'LRF-EG1-0002'],
+            [$later->fresh()->tracking_no, $one->fresh()->tracking_no, $two->fresh()->tracking_no]);
+
+        $this->actingAs($admin, 'sanctum')->postJson("/api/leave-requests/{$two->id}/cancel-approved", ['reason' => 'Approved in error'])->assertOk();
+        $this->assertSame(['LRF-EG1-001', 'LRF-EG1-0001', 'LRF-EG1-0002'],
+            [$later->fresh()->tracking_no, $one->fresh()->tracking_no, $three->fresh()->tracking_no]);
+    }
+
+    public function test_typed_2027_number_gets_four_digits_and_is_unique_within_its_year(): void
+    {
+        $admin = $this->yearlyAdmin();
+        $this->dated('lrf', '2026-12-02', 'approved', 'LRF-EG1-1005');
+        $a = $this->dated('lrf', '2027-01-02', 'hr_approved');
+        $b = $this->dated('lrf', '2027-01-03', 'hr_approved');
+        $set = fn ($leave, $no) => $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/leave-requests/{$leave->id}/tracking-no", ['tracking_no' => $no]);
+
+        $set($a, 'LRF-EG1-7')->assertOk()->assertJsonPath('data.tracking_no', 'LRF-EG1-0007');
+        $set($b, 'LRF-EG1-007')->assertStatus(422);
+        $set($b, 'LRF-EG1-1005')->assertOk();
+    }
+
+    public function test_2027_forms_already_numbered_from_the_old_series_move_to_the_new_one(): void
+    {
+        $this->yearlyAdmin();
+        $old = $this->dated('otr', '2026-12-31', 'approved', 'OTR-EG1-1300');
+        $second = $this->dated('otr', '2027-01-05', 'approved', 'OTR-EG1-1301');
+        $first = $this->dated('otr', '2027-01-01', 'approved', 'OTR-EG1-1302');
+        $giza = $this->dated('otr', '2027-01-01', 'approved', 'OTR-GZ-044');
+
+        $migration = require database_path('migrations/2027_01_01_090000_restart_leave_and_overtime_numbers_for_2027.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame(['OTR-EG1-1300', 'OTR-EG1-0001', 'OTR-EG1-0002', 'OTR-GZ-0001'],
+            [$old->fresh()->tracking_no, $first->fresh()->tracking_no, $second->fresh()->tracking_no, $giza->fresh()->tracking_no]);
+    }
+
+    private function yearlyAdmin(): User
+    {
+        LeaveRequest::query()->whereNotNull('tracking_no')->update(['tracking_no' => null]);
+
+        return User::create(['is_active' => true, 'name' => 'Yearly Admin', 'email' => 'yearly-admin@srs.test',
+            'password' => bcrypt('test-only'), 'role' => 'admin']);
+    }
+
+    private function dated(string $type, string $date, string $status, ?string $number = null): LeaveRequest
+    {
+        return LeaveRequest::create(['type' => $type, 'employee_name' => 'Yearly Employee', 'status' => $status,
+            'tracking_no' => $number, 'request_date' => $date] + ($type === 'otr'
+                ? ['ot_date' => $date, 'start_time' => '17:00', 'end_time' => '19:00', 'hours' => 2]
+                : ['leave_type' => 'annual', 'paid' => true, 'start_date' => $date, 'end_date' => $date, 'days' => 1]));
     }
 }

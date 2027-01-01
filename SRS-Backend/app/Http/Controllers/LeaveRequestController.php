@@ -22,6 +22,11 @@ use Illuminate\Validation\ValidationException;
 
 class LeaveRequestController extends Controller
 {
+    private const YEARLY_TRACKING_FROM = 2027;
+
+    /** The date written on the form: it decides the year and order of tracking numbers. */
+    private const FORM_DATE_SQL = "(CASE WHEN type = 'otr' THEN COALESCE(ot_date, request_date, DATE(created_at)) ELSE COALESCE(request_date, DATE(created_at)) END)";
+
     /** Filled by index() so the per-row manager checks need no query each. */
     private ?\Illuminate\Support\Collection $listEmployees = null;
     private array $listActiveUserIds = [];
@@ -704,6 +709,8 @@ class LeaveRequestController extends Controller
             $employee = $locked->employee_id
                 ? Employee::withTrashed()->find($locked->employee_id)
                 : null;
+            // The corrected form date decides the year and place in the sequence.
+            $locked->update($changes);
             $trackingNo = $this->assignTrackingNoByFormDate($locked, $employee);
 
             $locked->update(array_merge($changes, [
@@ -1250,9 +1257,11 @@ class LeaveRequestController extends Controller
 
         $prefix = $matches[1];
         $releasedSequence = (int) $matches[2];
+        $year = $this->trackingYear($cancelled);
         $later = LeaveRequest::query()
             ->where('id', '!=', $cancelled->id)
             ->where('tracking_no', 'like', $prefix . '%')
+            ->where(fn ($q) => $this->scopeTrackingSeries($q, $year))
             ->whereNotIn('status', ['cancelled', 'rejected', 'rescheduled'])
             ->lockForUpdate()
             ->get(['id', 'tracking_no'])
@@ -1277,7 +1286,7 @@ class LeaveRequestController extends Controller
 
         foreach ($later as $request) {
             DB::table('leave_requests')->where('id', $request['id'])->update([
-                'tracking_no' => $prefix . str_pad((string) ($request['sequence'] - 1), 3, '0', STR_PAD_LEFT),
+                'tracking_no' => $this->formatTrackingNo($prefix, $request['sequence'] - 1, $year),
             ]);
         }
     }
@@ -1310,6 +1319,12 @@ class LeaveRequestController extends Controller
 
         $trackingNo = strtoupper(trim((string) $request->input('tracking_no')));
         $typePrefix = $leaveRequest->type === 'lrf' ? 'LRF' : 'OTR';
+        $year = $this->trackingYear($leaveRequest);
+        if (preg_match('/^(' . $typePrefix . '-[A-Z0-9]+-)(\d{1,9})$/', $trackingNo, $m)) {
+            $trackingNo = $year >= self::YEARLY_TRACKING_FROM
+                ? $this->formatTrackingNo($m[1], (int) $m[2], $year)
+                : $trackingNo;
+        }
 
         $v = Validator::make(['tracking_no' => $trackingNo], [
             'tracking_no' => [
@@ -1317,11 +1332,18 @@ class LeaveRequestController extends Controller
                 'string',
                 'max:64',
                 'regex:/^' . $typePrefix . '-[A-Z0-9]+-\d+$/',
-                'unique:leave_requests,tracking_no,' . $leaveRequest->id,
+                // The same number exists once per year, so only this year's series counts.
+                function ($attribute, $value, $fail) use ($leaveRequest, $year) {
+                    $taken = LeaveRequest::query()
+                        ->where('tracking_no', $value)
+                        ->where('id', '!=', $leaveRequest->id)
+                        ->where(fn ($q) => $this->scopeTrackingSeries($q, $year))
+                        ->exists();
+                    if ($taken) $fail('This tracking number is already assigned to another request.');
+                },
             ],
         ], [
-            'tracking_no.regex' => "Tracking number must look like {$typePrefix}-EG1-001.",
-            'tracking_no.unique' => 'This tracking number is already assigned to another request.',
+            'tracking_no.regex' => "Tracking number must look like {$typePrefix}-EG1-0001.",
         ]);
         if ($v->fails()) {
             return response()->json(['success' => false, 'errors' => $v->errors()], 422);
@@ -1545,20 +1567,13 @@ class LeaveRequestController extends Controller
     {
         $prefix = $this->trackingPrefix($leaveRequest->type, $employee);
         $year = $this->trackingYear($leaveRequest);
-        // From 2027 onward the counter restarts every January while the number format
-        // (LRF-EG1-001 / OTR-EG1-001) stays the same. For 2026 and earlier the old
-        // non-resetting behaviour is kept so existing numbers do not reshuffle.
-        $resetByYear = $year >= 2027;
-
-        $formDateExpr = "CASE WHEN type = 'otr' THEN COALESCE(ot_date, request_date, DATE(created_at)) ELSE COALESCE(request_date, DATE(created_at)) END";
+        $formDateExpr = self::FORM_DATE_SQL;
 
         $requests = LeaveRequest::query()
-            ->where(function ($query) use ($prefix, $leaveRequest, $resetByYear, $year, $formDateExpr) {
-                $query->where(function ($q) use ($prefix, $resetByYear, $year, $formDateExpr) {
+            ->where(function ($query) use ($prefix, $leaveRequest, $year) {
+                $query->where(function ($q) use ($prefix, $year) {
                     $q->where('tracking_no', 'like', $prefix . '%');
-                    if ($resetByYear) {
-                        $q->whereRaw("YEAR({$formDateExpr}) = ?", [$year]);
-                    }
+                    $this->scopeTrackingSeries($q, $year);
                 })->orWhere('id', $leaveRequest->id);
             })
             ->whereNotIn('status', ['cancelled', 'rejected', 'rescheduled'])
@@ -1567,23 +1582,6 @@ class LeaveRequestController extends Controller
             ->orderBy('id')
             ->lockForUpdate()
             ->get(['id', 'tracking_no']);
-
-        // Numbers already used by rows of OTHER years with the same prefix must be
-        // skipped so the unique index on tracking_no is never violated.
-        $takenElsewhere = collect();
-        if ($resetByYear) {
-            $takenElsewhere = LeaveRequest::query()
-                ->where('tracking_no', 'like', $prefix . '%')
-                ->whereNotIn('id', $requests->pluck('id')->all())
-                ->whereNotIn('status', ['cancelled', 'rejected', 'rescheduled'])
-                ->pluck('tracking_no')
-                ->map(function ($no) use ($prefix) {
-                    $tail = substr((string) $no, strlen($prefix));
-                    return ctype_digit($tail) ? (int) $tail : null;
-                })
-                ->filter()
-                ->flip();
-        }
 
         $slots = $requests
             ->map(function (LeaveRequest $request) use ($prefix) {
@@ -1600,7 +1598,7 @@ class LeaveRequestController extends Controller
 
         $next = ((int) ($slots->last() ?? 0)) + 1;
         while ($slots->count() < $requests->count()) {
-            while ($slots->contains($next) || $takenElsewhere->has($next)) {
+            while ($slots->contains($next)) {
                 $next++;
             }
             $slots->push($next++);
@@ -1615,7 +1613,7 @@ class LeaveRequestController extends Controller
 
         $assigned = null;
         foreach ($requests->values() as $index => $request) {
-            $trackingNo = $prefix . str_pad((string) $slots[$index], 3, '0', STR_PAD_LEFT);
+            $trackingNo = $this->formatTrackingNo($prefix, $slots[$index], $year);
             DB::table('leave_requests')->where('id', $request->id)->update([
                 'tracking_no' => $trackingNo,
             ]);
@@ -1624,7 +1622,28 @@ class LeaveRequestController extends Controller
             }
         }
 
-        return $assigned ?? $prefix . str_pad((string) $next, 3, '0', STR_PAD_LEFT);
+        return $assigned ?? $this->formatTrackingNo($prefix, $next, $year);
+    }
+
+    /**
+     * From 2027 each year has its own series starting at 0001 (decision of
+     * 2027-01-01). Everything dated before that stays one continuous series.
+     */
+    private function scopeTrackingSeries($query, int $year): void
+    {
+        if ($year >= self::YEARLY_TRACKING_FROM) {
+            $query->whereRaw(self::FORM_DATE_SQL . ' >= ?', ["{$year}-01-01"])
+                ->whereRaw(self::FORM_DATE_SQL . ' < ?', [($year + 1) . '-01-01']);
+        } else {
+            $query->whereRaw(self::FORM_DATE_SQL . ' < ?', [self::YEARLY_TRACKING_FROM . '-01-01']);
+        }
+    }
+
+    private function formatTrackingNo(string $prefix, int $sequence, int $year): string
+    {
+        $digits = $year >= self::YEARLY_TRACKING_FROM ? 4 : 3;
+
+        return $prefix . str_pad((string) $sequence, $digits, '0', STR_PAD_LEFT);
     }
 
     private function trackingYear(LeaveRequest $leaveRequest): int

@@ -314,6 +314,7 @@ class LeaveRequestCancellationWorkflowTest extends TestCase
                 'type' => 'lrf',
                 'leave_type' => 'annual',
                 'paid' => true,
+                'request_date' => '2026-12-01',
                 'start_date' => now()->addDays($sequence)->toDateString(),
                 'end_date' => now()->addDays($sequence)->toDateString(),
                 'days' => 1,

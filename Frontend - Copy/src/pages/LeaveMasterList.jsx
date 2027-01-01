@@ -39,6 +39,12 @@ function trackingKey(s) {
     .replace(/(\d+)/g, (_, d) => d.padStart(6, '0'))
 }
 
+// Numbers restart at 0001 every year from 2027; older ones are one series.
+function seriesYear(r) {
+  const date = (r.type === 'otr' ? r.ot_date : null) || r.request_date || r.created_at || ''
+  return Math.max(2026, Number(String(date).slice(0, 4)) || 2026)
+}
+
 const TYPE_TABS = [
   ['all', 'All',       null],
   ['lrf', 'Leaves',    Calendar],
@@ -81,8 +87,10 @@ export default function LeaveMasterList() {
       )
     }
 
-    // Sort by tracking_no (alphanumeric-aware), empty trackings at the end
-    return [...out].sort((a, b) => trackingKey(a.tracking_no).localeCompare(trackingKey(b.tracking_no)))
+    // Year, then tracking_no (alphanumeric-aware); empty trackings at the end
+    return [...out].sort((a, b) =>
+      (!a.tracking_no - !b.tracking_no) || (seriesYear(a) - seriesYear(b)) ||
+      trackingKey(a.tracking_no).localeCompare(trackingKey(b.tracking_no)))
   }, [reqs, type, search])
 
   const buildDateText = (r) => {
