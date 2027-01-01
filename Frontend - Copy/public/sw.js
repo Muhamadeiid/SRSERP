@@ -22,10 +22,12 @@ self.addEventListener('push', (event) => {
   }
   const opts = {
     body: payload.body,
-    icon: '/icon-192.png',
+    // White tile, so the navy logo stays readable on a dark Windows theme.
+    icon: '/notification-icon.png',
     badge: '/icon-192.png',
     tag: payload.data?.tag || undefined,
     data: payload.data || {},
+    actions: [{ action: 'open', title: 'Open' }],
   }
   event.waitUntil((async () => {
     await self.registration.showNotification(payload.title, opts)
