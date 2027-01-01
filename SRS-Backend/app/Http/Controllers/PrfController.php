@@ -60,7 +60,7 @@ class PrfController extends Controller
         $user = auth()->user();
         if ($request->boolean('requester_dashboard')) {
             $rows = Prf::where('requested_by', $user->id)
-                ->select(['id', 'prf_number', 'status', 'created_at'])
+                ->select(['id', 'prf_number', 'status', 'created_at', 'updated_at'])
                 ->with('purchaseOrders:id,prf_id,status,approval_status,delivery_batches')
                 ->withCount('items')
                 ->latest()->get()->map(fn (Prf $prf) => [
@@ -68,6 +68,7 @@ class PrfController extends Controller
                     'prf_number' => $prf->prf_number,
                     'status' => $prf->status,
                     'created_at' => $prf->created_at,
+                    'updated_at' => $prf->updated_at,
                     'items_count' => $prf->items_count,
                     'fully_received' => ($live = $prf->purchaseOrders->where('status', '!=', 'cancelled'))->isNotEmpty()
                         && $live->every(fn ($po) => $po->status === 'completed'),

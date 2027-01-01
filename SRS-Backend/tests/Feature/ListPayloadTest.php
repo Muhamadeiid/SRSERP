@@ -54,6 +54,23 @@ class ListPayloadTest extends TestCase
         $this->getJson("/api/leave-requests/{$leave->id}")->assertOk()->assertJsonPath('data.depot_signature', self::SIGNATURE);
     }
 
+    public function test_the_my_requests_card_shows_only_the_persons_own_leave_and_overtime(): void
+    {
+        $admin = $this->admin(); // sees everyone's requests elsewhere
+        $own = Employee::create(['name' => 'Own Employee', 'position' => 'Manager', 'department' => 'cm', 'status' => 'on_site', 'user_id' => $admin->id]);
+        $other = Employee::create(['name' => 'Other Employee', 'position' => 'Technician', 'department' => 'cm', 'status' => 'on_site']);
+        $make = fn ($employee, $user, $type) => LeaveRequest::create(['employee_id' => $employee->id, 'employee_name' => $employee->name,
+            'user_id' => $user?->id, 'type' => $type, 'status' => 'pending', 'depot_signature' => self::SIGNATURE])->id;
+        $submitted = $make($own, $admin, 'lrf');
+        $byOthers = $make($own, $this->admin(), 'otr'); // submitted for them by someone else
+        $make($other, $this->admin(), 'lrf');
+
+        Sanctum::actingAs($admin);
+        $response = $this->getJson('/api/leave-requests?dashboard=mine')->assertOk();
+        $this->assertEqualsCanonicalizing([$submitted, $byOthers], array_column($response->json('data'), 'id'));
+        $this->assertStringNotContainsString('bGlzdC1zaWduYXR1cmU', $response->getContent());
+    }
+
     public function test_staff_read_only_the_settings_their_forms_use(): void
     {
         \App\Models\SystemSetting::updateOrCreate(['key' => 'leave_purpose_options'], ['value' => 'Custom purpose']);

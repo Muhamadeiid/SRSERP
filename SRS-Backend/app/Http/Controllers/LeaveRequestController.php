@@ -154,6 +154,17 @@ class LeaveRequestController extends Controller
 
         $query->orderByDesc('created_at');
 
+        // The "My Requests" card: only what this person submitted or is the
+        // employee of, whatever else their role lets them see.
+        if ($request->input('dashboard') === 'mine') {
+            $ownEmployeeIds = Employee::where('user_id', $user->id)->pluck('id');
+            return response()->json(['success' => true, 'data' => $query->setEagerLoads([])
+                ->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('employee_id', $ownEmployeeIds))
+                ->select(['id', 'employee_name', 'type', 'status', 'tracking_no', 'leave_type', 'start_date', 'end_date',
+                    'days', 'ot_date', 'start_time', 'end_time', 'hours', 'created_at', 'updated_at'])
+                ->orderByDesc('id')->limit(30)->get()]);
+        }
+
         if (in_array($request->input('dashboard'), ['hr', 'overview'], true)) {
             $query->setEagerLoads([])->with('user:id,name,profile_photo_path')
                 ->select(['id', 'user_id', 'employee_name', 'type', 'status', 'tracking_no',
