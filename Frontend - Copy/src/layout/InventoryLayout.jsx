@@ -9,6 +9,7 @@ import { useSidebar } from '../hooks/useSidebar'
 import ProfileAvatar from '../components/profile/ProfileAvatar'
 import NotificationBell from '../components/notifications/NotificationBell'
 import CommandCenterSearch from '../components/dashboard/CommandCenterSearch'
+import AppFooter from '../components/AppFooter'
 
 const NAV_ITEMS = [
   { label: 'Material Ledger', path: '/inventory',         icon: Package,       end: true },
@@ -178,7 +179,10 @@ export default function InventoryLayout() {
         </header>
 
         <main className="flex-1">
-          <div className="page-shell"><Outlet /></div>
+          <div className="page-shell">
+            <div className="min-w-0 flex-1"><Outlet /></div>
+            <AppFooter className="justify-between border-t border-neutral-100 mx-4 py-3 sm:mx-6" />
+          </div>
         </main>
       </div>
     </div>

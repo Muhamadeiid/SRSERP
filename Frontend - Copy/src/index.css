@@ -790,6 +790,8 @@
 
 /* Every page has the same width, set once here by the layouts. Pages add only
    their own padding (p-4 sm:p-6) and no max-width of their own. */
-.page-shell { width: 100%; max-width: 1600px; margin-inline: auto; }
+/* Full height below the 60px top bar, so the footer sits at the bottom of short pages. */
+.page-shell { display: flex; flex-direction: column; width: 100%; max-width: 1600px; min-height: calc(100dvh - 60px); margin-inline: auto; }
+@media print { .page-shell { display: block; min-height: 0; } }
 /* Keep the scrollbar's space, so short and long pages line up. */
 html { scrollbar-gutter: stable; }

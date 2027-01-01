@@ -334,7 +334,6 @@ export default function OperationsDashboardView({
         <span className="flex items-center gap-1.5">
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> Live data · scoped to your account
         </span>
-        <span>© {new Date().getFullYear()} Rotem Industrial SRS</span>
       </footer>
     </div>
   )

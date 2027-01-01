@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { loginStart, loginSuccess, loginFailure, clearError } from '../store/slices/authSlice'
 import { login } from '../services/authService'
 import { Eye, EyeOff } from 'lucide-react'
+import AppFooter from '../components/AppFooter'
 
 export default function Login() {
   const dispatch        = useDispatch()
@@ -127,9 +128,7 @@ export default function Login() {
           </form>
         </div>
 
-        <p className="text-center text-xs text-[#8892ab] mt-6">
-          © {new Date().getFullYear()} Rotem Industrial SRS
-        </p>
+        <AppFooter className="mt-6 flex-col text-center" />
       </div>
     </div>
   )

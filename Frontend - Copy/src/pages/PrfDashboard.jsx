@@ -488,7 +488,6 @@ export default function PrfDashboard() {
           <span className={`w-2 h-2 rounded-full inline-block ${err ? 'bg-red-500' : warning ? 'bg-amber-500' : 'bg-green-500'}`} />
           SYSTEM STATUS: {err ? 'SERVICE UNAVAILABLE' : warning ? 'PARTIAL DATA' : 'OPTIMAL'}
         </div>
-        <span>© {new Date().getFullYear()} Rotem Industrial SRS • Procurement Module</span>
       </div>
 
       {preview && <PrfPreviewModal prf={preview} onClose={() => setPreview(null)} onOpen={() => navigate(`/procurement/${preview.id}`)} />}
