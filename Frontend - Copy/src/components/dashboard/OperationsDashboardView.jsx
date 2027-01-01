@@ -190,13 +190,14 @@ export default function OperationsDashboardView({
         refreshing={!dataReady.procurement}
       />
 
-      <div className="flex flex-wrap items-end justify-between gap-2">
+      {/* Someone without any department has no cards, so no heading either. */}
+      {(fullHrAccess || fullProcurementAccess || fullMaintenanceAccess || fullMaterialAccess) && <div className="flex flex-wrap items-end justify-between gap-2">
         <div><p className="operations-section-kicker">AT A GLANCE</p><h2 className="text-xl font-bold text-secondary-700">Operational scorecard</h2></div>
         <p className="text-xs text-neutral-500">Explore performance. Open a department to take action.</p>
-      </div>
+      </div>}
 
       {/* Module cards — one per department the user can see. */}
-      <div className="operations-departments-grid">
+      <div className="operations-departments-grid empty:hidden">
 
         {fullHrAccess && <ModuleCard
           icon={Users}
@@ -284,7 +285,7 @@ export default function OperationsDashboardView({
           does not need a per-person list here, and the same data reads better
           next to the attendance overview inside the HR module. The pending
           count still surfaces in the attention strip above. */}
-      <ActivityStream
+      {(fullProcurementAccess || fullMaintenanceAccess) && <ActivityStream
         procurementRequests={procurementRequests}
         maintenanceTasks={maintenanceTasks}
         hrAccess={false}
@@ -292,7 +293,7 @@ export default function OperationsDashboardView({
         maintenanceAccess={fullMaintenanceAccess}
         now={today}
         loading={loading}
-      />
+      />}
 
       {/* Cross-department widgets — visible to any signed-in user. */}
       <div><p className="operations-section-kicker">ACROSS THE COMPANY</p><h2 className="text-xl font-bold text-secondary-700">People &amp; calendar</h2></div>

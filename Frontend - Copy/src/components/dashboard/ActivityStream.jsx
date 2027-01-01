@@ -108,7 +108,7 @@ export default function ActivityStream({
       ) : entries.length === 0 ? (
         <div className="operations-activity-empty">
           <Activity className="h-7 w-7" />
-          <p>Nothing has happened yet today</p>
+          <p>No recent activity</p>
         </div>
       ) : (
         <ol className="operations-activity-list">
