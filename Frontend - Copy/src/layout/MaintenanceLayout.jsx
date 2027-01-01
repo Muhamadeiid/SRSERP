@@ -169,7 +169,7 @@ export default function MaintenanceLayout() {
         </header>
 
         <main className="flex-1">
-          <Outlet />
+          <div className="page-shell"><Outlet /></div>
         </main>
       </div>
     </div>

@@ -153,7 +153,7 @@ export default function ProcurementLayout() {
         </header>
 
         <main className="flex-1 overflow-auto">
-          <Outlet />
+          <div className="page-shell"><Outlet /></div>
         </main>
       </div>
     </div>

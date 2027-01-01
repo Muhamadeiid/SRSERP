@@ -176,7 +176,7 @@ export default function MasterControlSheet() {
   const pages = Math.max(1, Math.ceil(shown.length / PAGE))
 
   return (
-    <div className="mx-auto max-w-[1700px] space-y-5 p-4 sm:p-6">
+    <div className="space-y-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary/70">Procurement · SRS-PRC-P01-F09</p>

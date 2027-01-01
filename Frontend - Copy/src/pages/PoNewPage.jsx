@@ -202,7 +202,7 @@ export default function PoNewPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-7 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
 
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">

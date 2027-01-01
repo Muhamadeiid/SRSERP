@@ -394,7 +394,7 @@ export default function WeeklyLeaveReportPage() {
   const invalid = !weeklyStart || !weeklyEnd || dateKey(weeklyStart) > dateKey(weeklyEnd)
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-secondary-700 flex items-center gap-2">

@@ -72,7 +72,7 @@ export default function PartsCataloguePage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-secondary">Parts Catalogue</h1>

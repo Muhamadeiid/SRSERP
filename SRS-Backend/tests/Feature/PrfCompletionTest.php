@@ -133,6 +133,16 @@ class PrfCompletionTest extends TestCase
         $deliver(1, true);                           // half of it
         $this->assertSame('received', $status());
         $this->assertSame([true, 0], $card());       // the other half is still awaited
+        // The requester's own view of the PO: quantities, never prices or the vendor.
+        Sanctum::actingAs($this->user('staff'));
+        $this->getJson($url)->assertForbidden();
+        Sanctum::actingAs($requester);
+        $view = $this->getJson($url)->assertOk()->assertJsonPath('data.receipt_only', true)->json('data');
+        $this->assertEquals(1, $view['items'][0]['received_qty']);
+        $this->assertSame($prf->prf_number, $view['prf_number']);
+        $this->assertArrayNotHasKey('unit_price', $view['items'][0]);
+        $this->assertArrayNotHasKey('vendor', $view);
+        Sanctum::actingAs($admin);
         $igi = $deliver(1, true);                    // the rest: Completed, the IGI is still a draft
         $this->assertSame('completed', $status());
         $this->assertSame([false, 0], $card());

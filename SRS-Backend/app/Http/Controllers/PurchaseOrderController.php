@@ -134,7 +134,9 @@ class PurchaseOrderController extends Controller
         if (! $this->canAccess()) {
             abort_unless((int) $po->prf?->requested_by === (int) auth()->id() && $po->delivery_batches, 403);
             $po->load('items:id,po_id,item_description,qty,unit');
-            return response()->json(['data' => $po->only(['id', 'po_number', 'status', 'delivery_batches', 'items']) + ['receipt_only' => true]]);
+            $this->attachReceived(collect([$po]));
+            return response()->json(['data' => $po->only(['id', 'prf_id', 'po_number', 'status', 'dispatched_at', 'delivery_batches', 'items'])
+                + ['prf_number' => $po->prf->prf_number, 'receipt_only' => true]]);
         }
 
         $po->load(['prf.requester:id,name,e_signature', 'creator:id,name,e_signature', 'items', 'igi:id,igi_number,status,po_id', 'igis:id,igi_number,status,approval_status,po_id,date', 'approvals.approver:id,name,e_signature', 'selectedQuotation.supplier']);

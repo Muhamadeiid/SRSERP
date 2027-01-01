@@ -3555,7 +3555,7 @@ export default function LeaveRequestsPage({ initialTab = 'lrf', showOnly }) {
   }
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:space-y-6 sm:p-6">
+    <div className="space-y-4 p-4 sm:space-y-6 sm:p-6">
 
       {/* Page header */}
       <div className="flex items-start justify-between gap-3">

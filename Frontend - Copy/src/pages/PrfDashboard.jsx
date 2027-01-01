@@ -159,7 +159,7 @@ export default function PrfDashboard() {
   }, [suppliers])
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-6">
+    <div className="space-y-5 p-4 sm:p-6">
 
       {/* Page header — same pattern as the Operations Dashboard. */}
       <div className="flex flex-wrap items-start justify-between gap-4">

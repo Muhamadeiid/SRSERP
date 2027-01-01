@@ -62,10 +62,15 @@ class PrfController extends Controller
             $rows = Prf::where('requested_by', $user->id)
                 ->select(['id', 'prf_number', 'status', 'created_at'])
                 ->with('purchaseOrders:id,prf_id,status,approval_status,delivery_batches')
+                ->withCount('items')
                 ->latest()->get()->map(fn (Prf $prf) => [
                     'id' => $prf->id,
                     'prf_number' => $prf->prf_number,
                     'status' => $prf->status,
+                    'created_at' => $prf->created_at,
+                    'items_count' => $prf->items_count,
+                    'fully_received' => ($live = $prf->purchaseOrders->where('status', '!=', 'cancelled'))->isNotEmpty()
+                        && $live->every(fn ($po) => $po->status === 'completed'),
                     // A PO is 'received' after its first accepted delivery and 'completed' once nothing is left.
                     'waiting_for_delivery' => $prf->purchaseOrders->contains(fn ($po) => $po->status === 'issued'
                         || ($po->status === 'received' && $po->delivery_batches)),

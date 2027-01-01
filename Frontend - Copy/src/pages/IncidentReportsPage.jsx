@@ -200,7 +200,7 @@ export default function IncidentReportsPage() {
     setReports(current => current.filter(item => item.id !== report.id))
   }
 
-  return <div className="min-h-full bg-neutral-50 p-4 lg:p-6">
+  return <div className="min-h-full bg-neutral-50 p-4 sm:p-6">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-secondary"><FileWarning className="h-6 w-6 text-primary" />Incident Reports</h1><p className="text-sm text-neutral-500">Management conflict incident records</p></div><button onClick={() => setEditing(null)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-white"><Plus className="h-4 w-4" />New Report</button></div>
     {reviewer && <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
       {[

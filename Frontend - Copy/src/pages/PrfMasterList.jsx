@@ -200,7 +200,7 @@ export default function PrfMasterList() {
 
   const open = p => navigate(`/procurement/${p.id}`)
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>

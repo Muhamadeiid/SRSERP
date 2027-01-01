@@ -153,7 +153,7 @@ export default function MaintenanceSchedulePage() {
     finally { setExporting(false) }
   }
 
-  return <div className="min-h-full bg-neutral-50 p-4 lg:p-6">
+  return <div className="min-h-full bg-neutral-50 p-4 sm:p-6">
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="flex items-center gap-2 text-2xl font-bold text-secondary"><CalendarDays className="h-6 w-6 text-primary" />PM Schedule</h1><p className="text-sm text-neutral-500">Monthly preventive maintenance plan by train</p></div>
       <div className="flex flex-wrap gap-2">

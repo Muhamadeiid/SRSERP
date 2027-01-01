@@ -171,7 +171,7 @@ export default function IgiNewPage() {
   )
 
   return (
-    <form onSubmit={handleSubmit} className="p-4 sm:p-6 lg:p-7 space-y-6">
+    <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-6">
 
       {/* Header */}
       <div className="flex items-center gap-3">

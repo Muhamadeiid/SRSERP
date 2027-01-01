@@ -265,7 +265,7 @@ export default function PrfDetail() {
   const notesImages = prf.notes_images?.length ? prf.notes_images : (prf.notes_image ? [prf.notes_image] : [])
 
   return (
-    <div className="w-full p-4 sm:p-6 lg:p-7 space-y-6">
+    <div className="w-full p-4 sm:p-6 space-y-6">
 
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">

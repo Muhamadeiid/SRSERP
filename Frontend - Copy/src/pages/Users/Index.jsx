@@ -157,7 +157,7 @@ export default function Users() {
     <div className="min-h-screen bg-[#f4f5f7]">
 
       {/* ── Top bar ── */}
-      <div className="bg-white border-b border-[#e2e4ea] px-4 sm:px-7 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="bg-white border-b border-[#e2e4ea] px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
           <button onClick={() => navigate('/')}
             className="w-9 h-9 flex items-center justify-center rounded-xl border border-[#e2e4ea] bg-white hover:bg-[#f4f5f7] text-[#4a5073] transition-all">
@@ -184,7 +184,7 @@ export default function Users() {
         </div>
       </div>
 
-      <div className="p-4 sm:p-6 lg:p-7 space-y-6">
+      <div className="p-4 sm:p-6 space-y-6">
 
         {/* ── Stats ── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

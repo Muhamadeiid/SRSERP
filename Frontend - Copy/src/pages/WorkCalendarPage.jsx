@@ -165,7 +165,7 @@ export default function WorkCalendarPage() {
     : MONTH_FORMAT.format(cursor)
 
   return (
-    <div className="cal-page mx-auto max-w-[1600px] space-y-5 p-4 sm:p-6">
+    <div className="cal-page space-y-5 p-4 sm:p-6">
       <CalendarHero
         events={events}
         currentUser={currentUser}

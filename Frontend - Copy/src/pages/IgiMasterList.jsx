@@ -87,7 +87,7 @@ export default function IgiMasterList() {
   })
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary/70">Procurement</p>

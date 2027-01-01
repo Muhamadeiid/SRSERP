@@ -209,7 +209,7 @@ export default function InterventionShiftsPage() {
   }, [plans])
 
   return (
-    <div className="pb-8">
+    <div className="p-4 pb-8 sm:p-6">
       <section className="flex flex-col gap-4 border-b border-neutral-200 pb-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex items-center gap-3">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><CalendarDays className="h-5 w-5" /></div>

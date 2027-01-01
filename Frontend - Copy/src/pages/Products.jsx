@@ -159,7 +159,7 @@ export default function Products() {
 
   return (
     <div>
-      <div className="p-4 sm:p-6 lg:p-7 space-y-6">
+      <div className="p-4 sm:p-6 space-y-6">
 
           {/* ── Page Header ── */}
           <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">

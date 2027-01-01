@@ -25,7 +25,7 @@ export default function MainLayout() {
         className="pt-[60px] transition-all duration-200 min-w-0"
         style={{ marginLeft: isMobile ? 0 : sidebarW }}
       >
-        <Outlet />
+        <div className="page-shell"><Outlet /></div>
       </main>
     </div>
   )

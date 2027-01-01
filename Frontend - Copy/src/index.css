@@ -492,7 +492,7 @@
   to { transform: rotate(360deg); }
 }
 /* Notification center */
-.notification-center-page { width: min(1120px, calc(100% - 40px)); margin: 30px auto 48px; color: #142b3b; }
+.notification-center-page { width: auto; margin: 24px 24px 48px; color: #142b3b; }
 .notification-center-header, .notification-center-heading, .notification-center-header__actions,
 .notification-center-toolbar, .notification-center-summary, .notification-center-summary > div { display: flex; align-items: center; }
 .notification-center-header { justify-content: space-between; gap: 20px; margin-bottom: 20px; }
@@ -551,7 +551,7 @@
 .notification-center-more button { min-width: 140px; }
 
 @media (max-width: 760px) {
-  .notification-center-page { width: min(100% - 24px, 1120px); margin-top: 20px; }
+  .notification-center-page { margin: 16px 16px 48px; }
   .notification-center-header { align-items: flex-start; flex-direction: column; }
   .notification-center-header__actions { width: 100%; }
   .notification-center-header__actions button { flex: 1; }
@@ -582,8 +582,7 @@
 }
 
 .notification-prefs-page {
-  width: min(920px, calc(100% - 40px));
-  margin: 32px auto 48px;
+  margin: 24px 24px 48px;
   color: #142b3b;
 }
 
@@ -774,7 +773,7 @@
 @keyframes notification-spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 700px) {
-  .notification-prefs-page { width: min(100% - 24px, 920px); margin-top: 20px; }
+  .notification-prefs-page { margin: 16px 16px 48px; }
   .notification-prefs-dnd { grid-template-columns: auto minmax(0, 1fr) auto; }
   .notification-prefs-dnd select { grid-column: 2 / -1; }
   .notification-prefs-unavailable { grid-template-columns: 1fr; }
@@ -788,3 +787,9 @@
   .notification-prefs-loading svg,
   .notification-prefs-actions button .lucide-loader-circle { animation: none; }
 }
+
+/* Every page has the same width, set once here by the layouts. Pages add only
+   their own padding (p-4 sm:p-6) and no max-width of their own. */
+.page-shell { width: 100%; max-width: 1600px; margin-inline: auto; }
+/* Keep the scrollbar's space, so short and long pages line up. */
+html { scrollbar-gutter: stable; }

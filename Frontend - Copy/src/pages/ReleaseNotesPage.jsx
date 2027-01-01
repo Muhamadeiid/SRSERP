@@ -1329,7 +1329,7 @@ export default function ReleaseNotesPage() {
     <Icon className="h-4 w-4" />{label}
   </button>
 
-  return <div className="min-h-full bg-neutral-50 p-4 lg:p-6">
+  return <div className="min-h-full bg-neutral-50 p-4 sm:p-6">
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold text-secondary"><FileOutput className="h-6 w-6 text-primary" />Release Notes</h1>

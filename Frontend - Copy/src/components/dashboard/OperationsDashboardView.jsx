@@ -148,7 +148,7 @@ export default function OperationsDashboardView({
       fullHrAccess, fullProcurementAccess, fullMaintenanceAccess])
 
   return (
-    <div className="operations-dashboard mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="operations-dashboard space-y-6 p-4 sm:p-6">
 
       {/* Page header */}
       <header className="operations-hero">
@@ -178,7 +178,7 @@ export default function OperationsDashboardView({
       {/* What is waiting on you — hidden entirely on a clear day. */}
       <AttentionStrip items={attentionItems} />
 
-      {!fullHrAccess && user?.id && <RequesterPurchaseRequests key={user.id} userId={user.id} />}
+      {user?.id && <RequesterPurchaseRequests key={user.id} userId={user.id} />}
 
       <OperationsInsights
         hrAccess={fullHrAccess}

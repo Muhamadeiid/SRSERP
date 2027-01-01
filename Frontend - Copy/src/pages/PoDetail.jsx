@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { Loader2, ArrowLeft, FileText, ClipboardCheck, Pencil, Check, X, FileSpreadsheet } from 'lucide-react'
+import { Loader2, ArrowLeft, FileText, ClipboardCheck, Pencil, Check, X, FileSpreadsheet, PackageCheck } from 'lucide-react'
 import { decidePo, getPo, submitPoApproval, updatePo, PO_STATUS_LABELS, PO_STATUS_STYLES } from '../services/poService'
 import { IGI_STATUS_LABELS, IGI_STATUS_STYLES } from '../services/igiService'
 import { poApprovalCycle } from '../utils/poApprovalCycle'
@@ -193,17 +193,44 @@ export default function PoDetail() {
   const grandTotal     = totals.total
   const canEditPo      = canEditData && po.status !== 'cancelled'
   const canEditTax     = canEditPo
-  if (po.receipt_only) return <main className="mx-auto max-w-4xl space-y-4 p-6">
-    <h1 className="text-xl font-bold">{poNumber(po)}</h1>
-    <PoDeliveries po={po} requester onRefresh={load} />
-  </main>
+  // The requester sees only the deliveries of their own order, never the prices.
+  if (po.receipt_only) return (
+    <div className="space-y-6 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <button onClick={() => navigate(-1)} aria-label="Back"
+            className="shrink-0 rounded-lg border border-neutral-200 p-2 text-neutral-400 transition-colors hover:bg-neutral-50">
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 text-2xl font-extrabold leading-tight text-secondary-700 sm:text-[28px]">
+              <PackageCheck className="h-6 w-6 shrink-0 text-primary" /> Receive items
+            </h1>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              Purchase order {poNumber(po)}{po.prf_number && ` · Your request ${po.prf_number}`}{po.dispatched_at && ` · Sent to the vendor ${fmtShort(po.dispatched_at)}`}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {po.prf_id && (
+            <button onClick={() => navigate(`/purchase-request/${po.prf_id}`)}
+              className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-bold text-secondary transition hover:border-primary hover:text-primary">
+              <FileText className="h-3.5 w-3.5" /> View my request
+            </button>
+          )}
+          <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold ${PO_STATUS_STYLES[po.status]}`}>{po.status === 'received' ? 'Partly received' : PO_STATUS_LABELS[po.status]}</span>
+        </div>
+      </div>
+      <PoDeliveries po={po} requester onRefresh={load} />
+    </div>
+  )
 
   const goodsReceived  = ['received', 'completed'].includes(po.status)
   // After the Depot Manager approved, a change sends the PO back to him.
   const editResetsApproval = ['pending_management', 'approved'].includes(po.approval_status)
 
   return (
-    <div className="p-4 sm:p-6 lg:p-7 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
 
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">

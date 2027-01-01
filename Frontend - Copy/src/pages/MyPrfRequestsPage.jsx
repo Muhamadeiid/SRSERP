@@ -19,7 +19,7 @@ const stageText = {
   pending_ehs: 'Procurement approved · Waiting for EHS Manager',
   pending_depot: 'EHS Manager approved · Waiting for Depot Manager',
   approved: 'Fully approved',
-  completed: 'Completed · purchase order approved',
+  completed: 'All items are on a purchase order',
   closed: 'Closed · goods received in the store',
   rescheduled: 'Rescheduled · submit it again on a later date',
   rejected: 'Rejected',
@@ -104,7 +104,7 @@ export default function MyPrfRequestsPage() {
   ]
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-7">
+    <div className="space-y-6 p-4 sm:p-6">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>

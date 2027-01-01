@@ -125,7 +125,7 @@ export default function HRDashboardView({
   }, [weeklyRecognition, awardSearch])
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:p-6">
+    <div className="space-y-4 p-4 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-secondary-700">HR Dashboard</h1>
