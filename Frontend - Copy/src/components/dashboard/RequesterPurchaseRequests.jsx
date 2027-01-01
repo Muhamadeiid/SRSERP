@@ -43,7 +43,7 @@ export default function RequesterPurchaseRequests({ userId }) {
       {rows.slice(0, 6).map(row => (
         <Link key={row.id} to={`/purchase-request/${row.id}`} className="flex flex-wrap justify-between gap-2 border-t pt-2 text-sm">
           <span className="font-semibold">{row.prf_number || `PRF #${row.id}`}</span>
-          <span>{PRF_STATUS_LABELS[row.status] || row.status}{row.waiting_for_delivery && ' · Awaiting delivery'}</span>
+          <span>{PRF_STATUS_LABELS[row.status] || row.status}{row.waiting_for_delivery && !row.pending_deliveries.length && ' · Awaiting delivery'}</span>
         </Link>
       ))}
     </section>

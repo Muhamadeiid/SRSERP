@@ -106,10 +106,20 @@ class PrfCompletionTest extends TestCase
         $url = "/api/procurement/pos/{$po['id']}";
         $status = fn () => PurchaseOrder::find($po['id'])->status;
         $row = fn () => collect($this->getJson('/api/procurement/pos?list=1')->assertOk()->json('data'))->firstWhere('id', $po['id']);
-        $deliver = function (float $qty, bool $accept) use ($url, $lineId, $admin, $requester, $row) {
+        // What the requester's dashboard card shows.
+        $card = function () use ($prf, $requester, $admin) {
+            Sanctum::actingAs($requester);
+            $row = collect($this->getJson('/api/procurement/prfs?requester_dashboard=1')->assertOk()->json('data'))->firstWhere('id', $prf->id);
+            Sanctum::actingAs($admin);
+
+            return [$row['waiting_for_delivery'], count($row['pending_deliveries'])];
+        };
+        $this->assertSame([true, 0], $card());
+        $deliver = function (float $qty, bool $accept) use ($url, $lineId, $admin, $requester, $row, $card) {
             Sanctum::actingAs($admin);
             $batch = $this->postJson("{$url}/deliveries", ['items' => [['id' => $lineId, 'qty' => $qty]]])->assertCreated()->json('batch_id');
             $this->assertTrue($row()['awaiting_requester']);
+            $this->assertSame(1, $card()[1]);
             Sanctum::actingAs($requester);
             $igi = $this->postJson("{$url}/deliveries/{$batch}/decision", ['accepted' => $accept ? [$lineId] : []])->assertOk()->json('igi_id');
             Sanctum::actingAs($admin);
@@ -122,8 +132,10 @@ class PrfCompletionTest extends TestCase
         $this->assertSame('issued', $status());
         $deliver(1, true);                           // half of it
         $this->assertSame('received', $status());
+        $this->assertSame([true, 0], $card());       // the other half is still awaited
         $igi = $deliver(1, true);                    // the rest: Completed, the IGI is still a draft
         $this->assertSame('completed', $status());
+        $this->assertSame([false, 0], $card());
         $this->assertSame('completed', $prf->fresh()->status);   // the PRF closes with the approved IGI
 
         // Goods rejected later are due again.

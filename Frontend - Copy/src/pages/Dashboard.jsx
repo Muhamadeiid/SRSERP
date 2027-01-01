@@ -15,7 +15,6 @@ import { attendanceService }           from '../services/Attendanceservice'
 import { getMaintenanceTasks, getWithdrawalStats } from '../services/maintenanceService'
 import OperationsDashboardView          from '../components/dashboard/OperationsDashboardView'
 import UserAvatar                       from '../components/profile/UserAvatar'
-import RequesterPurchaseRequests from '../components/dashboard/RequesterPurchaseRequests'
 
 // ── time formatter ──────────────────────────────────────────────
 const fmtTime = (d) => {
@@ -386,7 +385,6 @@ export default function DashboardPage() {
       </div>
 
       {/* ══ My Requests — visible to non-HR roles (staff, manager, procurement, ehs) ══ */}
-      {!isHRFull && user?.id && <RequesterPurchaseRequests key={user.id} userId={user.id} />}
       {!isHRFull && <MyRequestsCard reqs={overview.latest_requests} counts={counts} loading={loading} onOpen={(id) => navigate(`/human-resources/leave?req=${id}`)} onResubmit={(id) => navigate(`/human-resources/leave?resubmit=${id}`)} onNewRequest={() => navigate('/human-resources/leave')} />}
 
       <DeptSection title="Birthdays" subtitle="Today & tomorrow" icon={CakeSlice} accentColor="border-l-pink-500" headerBg="bg-pink-50/40" iconBg="bg-pink-100 text-pink-600">

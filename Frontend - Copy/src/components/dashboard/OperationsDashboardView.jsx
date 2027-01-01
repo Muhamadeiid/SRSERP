@@ -10,6 +10,7 @@ import './operations-dashboard.css'
 import OperationsInsights from './OperationsInsights'
 import AttentionStrip from './AttentionStrip'
 import ActivityStream from './ActivityStream'
+import RequesterPurchaseRequests from './RequesterPurchaseRequests'
 
 /**
  * Root Operations Dashboard — one module card per department.
@@ -24,6 +25,7 @@ import ActivityStream from './ActivityStream'
  * fullProcurementAccess, fullMaintenanceAccess, fullMaterialAccess); other
  * viewers see a lightweight "My Requests" strip via the Dashboard shell.
  */
+
 export default function OperationsDashboardView({
   user, loading, refreshing, onRefresh, dataReady = {},
   fullHrAccess, fullProcurementAccess, fullMaintenanceAccess, fullMaterialAccess,
@@ -175,6 +177,8 @@ export default function OperationsDashboardView({
 
       {/* What is waiting on you — hidden entirely on a clear day. */}
       <AttentionStrip items={attentionItems} />
+
+      {!fullHrAccess && user?.id && <RequesterPurchaseRequests key={user.id} userId={user.id} />}
 
       <OperationsInsights
         hrAccess={fullHrAccess}

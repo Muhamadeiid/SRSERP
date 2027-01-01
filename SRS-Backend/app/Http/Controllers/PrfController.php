@@ -66,7 +66,9 @@ class PrfController extends Controller
                     'id' => $prf->id,
                     'prf_number' => $prf->prf_number,
                     'status' => $prf->status,
-                    'waiting_for_delivery' => $prf->purchaseOrders->contains('status', 'issued'),
+                    // A PO is 'received' after its first accepted delivery and 'completed' once nothing is left.
+                    'waiting_for_delivery' => $prf->purchaseOrders->contains(fn ($po) => $po->status === 'issued'
+                        || ($po->status === 'received' && $po->delivery_batches)),
                     'pending_deliveries' => $prf->purchaseOrders->where('approval_status', 'approved')
                         ->whereIn('status', ['issued', 'received'])->flatMap(fn ($po) =>
                         collect($po->delivery_batches ?? [])->where('status', 'pending')->map(fn ($batch) => [
